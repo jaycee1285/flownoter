@@ -1,0 +1,137 @@
+# ferrinode status — schema-blind core slice
+
+# This file tracks the implementation state of the schema-blind core (Phases A-C).
+# It is updated when joverse parser work lands (Phase D); until then it records
+# core readiness. Mirrors the joverse status.yaml shape loosely for familiarity.
+# Updated at session end, after human smoke vouches for the work — not on code
+# landing alone.
+
+status_version: 1
+updated_at: 2026-06-08
+
+core:
+  phase: A
+  label: schema-blind-core
+  state: in-progress
+
+# Phase A task states. Mirrors TASKBOARD.md Phase A table.
+# states: todo | in-progress | smoke-ready | passed | deferred
+A1:
+  state: passed
+  what: Walker primitive (path field + dropdown + drill)
+  human_verified: 2026-05-26
+A2:
+  state: passed
+  what: Graph view (Cytoscape, deterministic layout)
+  human_verified: 2026-05-28
+A3:
+  state: passed
+  what: Node detail surfaces (NodePanel + NodeSheet over shared NodeDetail)
+  human_verified: 2026-05-29
+  notes: |
+    Portrait staggered-radial graph, label-fit + name-wrap (mobile labels
+    ~5px to ~18px), active-pane switching, parent nav, stale-selection fix.
+A6:
+  state: passed
+  what: Markdown viewer (marked v17 + marked-extended-tables)
+  human_verified: 2026-05-31
+  notes: |
+    Extended tables (colspan/rowspan/multi-row header/percent widths) render.
+    marked on ^17 (parity with DayLight, the version reference). The extension
+    declares peer >=3 <16, but that is a stated test ceiling, not a real
+    boundary — measured PASS on marked 15/16/17. Re-run the four cases before
+    assuming a future major breaks. Dep is registry marked-extended-tables@^2.0.1
+    (not a local path).
+A7:
+  state: passed
+  what: Markdown editor (milkdown WYSIWYG)
+  human_verified: 2026-05-31
+  notes: |
+    WYSIWYG Edit disabled on extended-table files (remark-gfm would corrupt the
+    grammar); Text is the lossless edit path there.
+A6b:
+  state: passed
+  what: Plain-text editing across file types (nix/yaml/json/txt/shell)
+  human_verified: 2026-05-31
+  notes: Text-only, no syntax highlighting (deliberate). Opens from side panel.
+A4-layout:
+  state: passed
+  what: Center swaps graph<->document; persistent side detail panel; Walker on Ctrl-W
+  human_verified: 2026-05-31
+  notes: Clean across desktop and mobile (panes stack on mobile).
+A5w:
+  state: smoke-ready
+  what: Folder node weight signal (recursive subtree + inbox counts, heaviest-first)
+  human_verified: null
+  notes: |
+    Each folder entry carries subtreeCount (all visible files beneath it,
+    recursive) and inboxCount (subset under any dir named "inbox"). Rendered as
+    "<subtree> · inbox <n>" on the graph node label, the +more dropdown, the side
+    panel rows, and the Walker rows; falls back to the "+" drill glyph for a
+    drillable folder with no files. Folders are ordered heaviest-first everywhere
+    so the heavy nodes are the visible/top ones. Backend: recursive folder_stats
+    walk in src-tauri/src/lib.rs — a scoped break from the "no walk-ahead" rule,
+    accepted for the see-heavy-from-the-top verb; one subtree walk per listing.
+    Counts include all non-dotfiles (md + other), not md-only. Awaiting John's
+    smoke verdict on count semantics, label density, and ordering feel.
+
+NodeCard:
+  state: smoke-ready
+  what: '"Current card" — node.md-driven compact health card in the center main view'
+  human_verified: null
+  notes: |
+    "All life is a card." When the focused folder has a node.md, the center renders
+    title + a four-slot status line (pain dot | repo dot | (i) | inbox tally? |
+    to-test tally?) + an (i) disclosure (last_touched + hypothesis) + subnode rows
+    (name + pain/repo dots) for non-double-green subnodes, with double-green ones
+    collapsed behind a "▸ N healthy" dropdown. Display order is pain | repo; the
+    body "## Subnodes" list stores repo / pain, the card transposes (verified, the
+    one silent-bug risk). Counts are "beyond jsons": files in inbox/ and to-test/
+    excluding *.json index files (compositor-and-utilities → inbox 43, to-test
+    hidden). New: src/lib/node.ts (tiny no-YAML parser), NodeCard.svelte, wired into
+    +page.svelte .node-focus slot; degrades to the plain location header without a
+    node.md (schema-blind path unchanged).
+    CONTRACT FLAG: joverse-shaped decoration (reads repo_health/pain_health/subnodes)
+    landing ahead of the Phase C parser API — hardcoded in the page, not via a
+    registered parser. Deliberate, on John's steer. Subnode health is the parent
+    body-list cache, not each child's own node.md (walk-up updater D6 syncs them,
+    not built). inbox/to-test counts are one level deep (flownotes inboxes are flat).
+    Awaiting John's smoke verdict on density/feel and the open calls in
+    Human-Smoke-2026-06-08.md.
+
+guards:
+  read_file_max_bytes: 4194304   # 4 MiB; larger files refuse to open with a clean error
+  binary_detection: NUL byte in first 8 KiB rejected
+  encoding: non-UTF-8 rejected
+
+engines:
+  viewer: marked@^17 + marked-extended-tables@^2.0.1   # peer >=3 <16 is a stated ceiling, not real; PASS on 15/16/17; registry dep
+  editor: '@milkdown/kit'   # WYSIWYG; blocked for extended-table files
+
+# Cross-app parity (2026-06-01): the same markdown handling now lives in DayLight
+# (John's daily app) so MDs read/edit identically across both. ferrinode was the
+# reference; DayLight is the version reference for shared libs. Decisions proven
+# this session by measurement, not assumption:
+#   - marked-extended-tables works on marked 15/16/17 (the declared >=3 <16 peer
+#     range is a stated test ceiling, NOT a real boundary). Don't pin a lib to the
+#     version it was authored against.
+#   - dep is the npm REGISTRY (^2.0.1), not a local clone path (that was a
+#     reproducibility bug, fixed in both apps).
+#   - ferrinode Text-mode y-axis fill verified correct by headless probe (flex
+#     resolves because .shell is height:100dvh). DayLight needed a different fix
+#     (auto-grow textarea) because its chain is min-h-screen/indefinite — same
+#     symptom, different correct solution; do NOT cross-port blindly.
+# See memory: a4-editor-decisions, daylight-extended-tables.
+
+shortcuts:
+  pane: Ctrl-R read / Ctrl-E edit / Ctrl-T text / Ctrl-S save   # Alt unavailable (compositor reserved)
+  global: Ctrl-H help / Ctrl-W walker / Esc back-to-graph
+
+open_followups:
+  - DayLight pull-up formatting bar (future slice A4.1; permanent on desktop, pull-up on mobile)
+  - lazy-load milkdown (~990 kB eager chunk)
+  - non-md files openable from side panel only, not graph leaves
+  - throwaway fixture ~/syncthing/flownotes/_ferrinode-table-smoke.md to delete
+
+# Phases B-E not started; see TASKBOARD.md.
+# Phase D blocked on joverse-side compliance with joverse-layer-5-18.md.

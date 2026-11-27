@@ -1,0 +1,8 @@
+{
+  "node": "input",
+  "stage": "archive",
+  "entries": [
+    {"id": "old-model", "subnode": "input", "state": "archived", "url": "https://example.com/old-model", "note": "fixture"},
+    {"id": "gone", "subnode": "input", "state": "delete", "note": "fixture"}
+  ]
+}

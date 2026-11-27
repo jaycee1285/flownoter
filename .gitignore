@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+build/
+.svelte-kit/
+target/
+
+# Nix
+result
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Private: real family node copied as a test fixture, and phone photos (2026-11-27)
+src-tauri/tests/fixtures/flownotes/personal-development/kiddo/
+PXL_*.jpg

@@ -1,0 +1,127 @@
+@import 'tailwindcss';
+
+/* Skeleton themes (DayLight-derived token sets, Skeleton v4 format).
+   Each defines [data-theme="<name>"] with --color-* ramps + --body-* helpers. */
+@import './styles/themes/flexoki-skeleton.css';
+@import './styles/themes/ayu-skeleton.css';
+
+/* ============================================
+   Base styles
+   ============================================ */
+html {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* Theme the accent for all form controls; otherwise WebKitGTK uses the
+     GTK system accent (often red) for hover/checked/selection states. */
+  accent-color: rgb(var(--color-primary-500));
+  background: var(--body-background-color);
+  color: rgb(var(--body-text-color));
+}
+
+html[data-theme='flexoki-light'],
+html[data-theme='ayu-light'] {
+  color-scheme: light;
+}
+
+html[data-theme='flexoki-dark'],
+html[data-theme='ayu-dark'] {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--body-background-color);
+  color: rgb(var(--body-text-color));
+  min-height: 100vh;
+  min-height: 100dvh; /* dynamic viewport height — accounts for mobile browser chrome */
+  margin: 0;
+  /* side safe areas only — top/bottom handled by fixed elements */
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+body > div {
+  background: var(--body-background-color);
+  color: rgb(var(--body-text-color));
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+input,
+textarea,
+select,
+table,
+thead,
+tbody,
+tfoot,
+tr,
+th,
+td,
+hr {
+  border-color: rgb(var(--color-hover-bg-strong));
+}
+
+button,
+input,
+textarea,
+select {
+  background-color: rgb(var(--color-hover-bg));
+}
+
+button {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+input,
+textarea,
+select {
+  accent-color: rgb(var(--color-primary-500));
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: rgb(var(--body-text-color));
+  opacity: 1;
+}
+
+table {
+  border-collapse: collapse;
+  color: inherit;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid rgb(var(--color-hover-bg-strong));
+}
+
+[data-ui='badge'],
+[data-ui='card'],
+[data-ui='chip'],
+.badge,
+.card,
+.chip {
+  background-color: rgb(var(--color-hover-bg));
+  color: rgb(var(--body-text-color));
+  border-color: rgb(var(--color-hover-bg-strong));
+}
+
+/* CSS custom properties for safe areas with Android fallbacks */
+:root {
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  /* Android 3-button nav bar is typically 48dp, gesture nav is ~24dp */
+  --android-nav-fallback: 48px;
+  --android-status-fallback: 24px;
+}

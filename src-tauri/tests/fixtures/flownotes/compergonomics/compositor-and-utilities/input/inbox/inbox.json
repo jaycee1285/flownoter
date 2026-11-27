@@ -1,0 +1,8 @@
+{
+  "node": "input",
+  "stage": "inbox",
+  "entries": [
+    {"id": "ormus-voice", "subnode": "input", "state": "inbox", "url": "https://github.com/HermeticOrmus/ormus-voice", "file": "inbox/capture.md", "note": "fixture"},
+    {"id": "odd-one", "subnode": "input", "state": "inbox-rationale-omitted", "note": "fixture"}
+  ]
+}

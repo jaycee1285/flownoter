@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schemas.tauri.app/capability/2.0.0/schema.json",
+  "identifier": "default",
+  "description": "Default capabilities for ferrinode",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [
+        { "path": "$HOME/syncthing/joverse/**" },
+        { "path": "$HOME/syncthing/flownotes/**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-dir",
+      "allow": [
+        { "path": "$HOME/syncthing/joverse/**" },
+        { "path": "$HOME/syncthing/flownotes/**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [
+        { "path": "$HOME/syncthing/joverse/**" },
+        { "path": "$HOME/syncthing/flownotes/**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-watch",
+      "allow": [
+        { "path": "$HOME/syncthing/joverse/**" },
+        { "path": "$HOME/syncthing/flownotes/**" }
+      ]
+    }
+  ]
+}
