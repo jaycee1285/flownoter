@@ -42,6 +42,11 @@ fn bar_parses_traffic_lights() {
 
 #[test]
 fn kiddo_older_schema_parses_health_and_implementation_ids() {
+    // The kiddo fixture is a real family node: gitignored, so absent in a fresh clone.
+    if !fixtures().join("personal-development/kiddo/node.md").exists() {
+        eprintln!("skip: kiddo fixture not present (gitignored)");
+        return;
+    }
     let fm = parse_frontmatter_json(&read("personal-development/kiddo/node.md")).unwrap();
     assert_eq!(fm["health"], "good");
     assert_eq!(fm["flow_id"], "personal-development");
@@ -68,6 +73,9 @@ fn noop_save_preserves_bytes_and_changes_keep_unknown_keys() {
         "compergonomics/compositor-and-utilities/bar/node.md",
         "personal-development/mindframe/implementations/daylight/node.md",
     ] {
+        if !fixtures().join(rel).exists() {
+            continue; // the kiddo fixture is gitignored (private family node)
+        }
         let raw = read(rel);
         let current = parse_frontmatter_json(&raw).unwrap();
         // Setting a key to its current value is a no-op: identical bytes.

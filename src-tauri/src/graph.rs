@@ -494,7 +494,12 @@ mod tests {
     #[test]
     fn swiftype_touches_input_and_mindframe_implementation() {
         let g = scan_graph(&fixtures()).unwrap();
-        assert!(has(&g, "swiftype", "input", "touches", true));
+        // The kiddo fixture is a real family node: gitignored, so absent in a fresh clone.
+        if fixtures().join("personal-development/kiddo/swiftype/node.md").exists() {
+            assert!(has(&g, "swiftype", "input", "touches", true));
+        } else {
+            eprintln!("skip swiftype assertion: kiddo fixture not present (gitignored)");
+        }
         assert!(has(&g, "mindframe", "daylight", "implementation", true));
         assert!(has(&g, "compositor-and-utilities", "input", "subnode", true));
         assert!(has(&g, "compositor-and-utilities", "input", "folder", true));
