@@ -16,8 +16,9 @@
   import MdViewer from './MdViewer.svelte';
   import MdEditor from './MdEditor.svelte';
   import { readFile, writeFile } from '$lib/fileio';
-  import { hasExtendedTables, splitFrontmatter } from '$lib/markdown';
+  import { hasExtendedTables, isScratchpad, splitFrontmatter } from '$lib/markdown';
   import NodeProjection from './NodeProjection.svelte';
+  import ScratchpadView from './ScratchpadView.svelte';
 
   let {
     path = '',
@@ -26,6 +27,7 @@
     onExit,
     onOpenTarget,
     onPickNode,
+    onOpenFile,
     showHypothesis = true
   }: {
     path?: string;
@@ -35,6 +37,8 @@
     /** Node notes only: open a to-test capture (path relative to the node folder) / focus a subnode. */
     onOpenTarget?: (rel: string) => void;
     onPickNode?: (id: string) => void;
+    /** Node notes only: open an absolute path (the repo's TASKBOARD / scratchpad). */
+    onOpenFile?: (path: string, name: string) => void;
     showHypothesis?: boolean;
   } = $props();
 
@@ -197,7 +201,9 @@
 
     <div class="pane-body" class:body-fill={mode === 'text'}>
       {#if mode === 'view' && isNodeFile}
-        <NodeProjection source={working} onOpen={onOpenTarget} onPick={onPickNode} {showHypothesis} />
+        <NodeProjection source={working} onOpen={onOpenTarget} onPick={onPickNode} {onOpenFile} {showHypothesis} />
+      {:else if mode === 'view' && isMarkdown && isScratchpad(path)}
+        <ScratchpadView markdown={split.body} />
       {:else if mode === 'view'}
         <MdViewer markdown={split.body} />
       {:else if mode === 'edit'}

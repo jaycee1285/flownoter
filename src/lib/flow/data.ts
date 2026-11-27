@@ -12,6 +12,7 @@ export type ScanNode = {
   path: string;
   title: string;
   kind: string;
+  repo?: string | null;
   repo_health: string | null;
   pain_health: string | null;
   health: string | null;
@@ -40,6 +41,8 @@ export type FNode = {
   c: { inbox: number; test: number; cur: number };
   /** to-test files + trials only (no repo lines): lets the card say when the In progress list outruns to-test/. */
   tf?: number;
+  /** Frontmatter `repo:` verbatim (`~/repos/x`); see repoName(). */
+  repo?: string;
 };
 export type FEdge = [string, string, EdgeKind];
 export type FData = { nodes: FNode[]; edges: FEdge[] };
@@ -75,6 +78,7 @@ export function compact(scan: Scan, root: string): FData {
       current: n.current ?? [],
       inProgress: n.in_progress ?? [],
       tf: (n.to_test_files ?? 0) + (n.trials ?? 0),
+      ...(n.repo ? { repo: n.repo } : {}),
       c: { inbox: n.inbox_files ?? 0, test: (n.to_test_files ?? 0) + (n.trials ?? 0) + (n.in_progress ?? []).filter((l) => /→\s*`?~?\/?[^`]*repos\//.test(l)).length, cur: (n.current ?? []).length }
     });
     if (k !== 'implementation' || !byDir.has(dir)) byDir.set(dir, n.id);

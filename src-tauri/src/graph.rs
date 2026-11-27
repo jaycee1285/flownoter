@@ -23,6 +23,8 @@ pub struct GraphNode {
     pub path: String,
     pub title: String,
     pub kind: String,
+    /// Frontmatter `repo:` (`~/repos/<x>`), when one repo IS this node. Only used to find ~/syncthing/repos/<x>/.
+    pub repo: Option<String>,
     pub repo_health: Option<String>,
     pub pain_health: Option<String>,
     /// Frontmatter `health`, else the worse of repo_health/pain_health (red > yellow > green).
@@ -284,6 +286,7 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             path: d.path.to_string_lossy().to_string(),
             title: d.title.clone(),
             kind: str_field(&d.fm, "kind").unwrap_or_else(|| "node".to_string()),
+            repo: str_field(&d.fm, "repo"),
             repo_health,
             pain_health,
             health,

@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import Graph from '$lib/flow/Graph.svelte';
   import MarkdownPane from '$lib/components/MarkdownPane.svelte';
+  import RepoLinks from '$lib/components/RepoLinks.svelte';
   import { compact, indexGraph, neighborhood, type FData, chain, groupsFor, healthList, KIND_LABEL, type Graph as G, type Scan, type RelKey } from '$lib/flow/data';
   import { FALLBACK, themeFromActive, hexA, hColor, glyph, type Theme } from '$lib/flow/theme';
   import { loadTrials, type Trial } from '$lib/trials';
@@ -129,6 +130,7 @@
     if (p.where && !p.repo) { const path = p.where.startsWith('/') ? p.where : node.dir + '/' + p.where.replace(/^\.\//, ''); opened = { path, name: p.name || p.where }; }
     else openNote();
   }
+  const openAbs = (path: string, name: string) => (opened = { path, name });
   function openNote() { if (node && node.k !== 'flow') opened = { path: node.path, name: node.t }; else if (node) opened = null; }
 
   // Only after a successful full scan (fdata is the whole tree, never the cached slice).
@@ -365,12 +367,13 @@
           <Graph {g} {focus} {th} w={Math.max(400, W - 740)} h={H - 153} onPick={pick} />
         </main>
         <aside class="panel" class:note-open={!!opened} aria-label="Node detail">
-          {#if opened}<div class="note-in"><MarkdownPane path={opened.path} name={opened.name} kind="markdown" onExit={() => (opened = null)} onOpenTarget={(rel) => node && (opened = { path: node.dir + '/' + rel.replace(/^\.\//, ''), name: rel.replace(/^.*\//, '') })} onPickNode={(id) => g?.byId[id] && pick(id)} showHypothesis={size !== 'phone'} /></div>{:else}
+          {#if opened}<div class="note-in"><MarkdownPane path={opened.path} name={opened.name} kind="markdown" onExit={() => (opened = null)} onOpenTarget={(rel) => node && (opened = { path: node.dir + '/' + rel.replace(/^\.\//, ''), name: rel.replace(/^.*\//, '') })} onPickNode={(id) => g?.byId[id] && pick(id)} onOpenFile={openAbs} showHypothesis={size !== 'phone'} /></div>{:else}
           <div class="controls">
             <button type="button" class="btn" disabled={!parent} title={parent ? 'Up to ' + g.byId[parent].t : 'No parent'} onclick={up}>Up <span class="mono key">Ctrl ↑</span></button>
             <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
             <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
           </div>
+          {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
           <div class="stats">{@render statPills()}</div>
           {@render stageList()}
           {@render currentList()}
@@ -399,13 +402,14 @@
       {@const rest = H - 153}
       <main class="graph-cell" style="height:{Math.floor(rest / 2)}px"><Graph {g} {focus} {th} w={W} h={Math.floor(rest / 2)} onPick={pick} cap={8} cap2={14} /></main>
       <section class="bottom" class:note-open={!!opened} style="height:{Math.ceil(rest / 2)}px" aria-label="Node detail">
-        {#if opened}<div class="note-in"><MarkdownPane path={opened.path} name={opened.name} kind="markdown" onExit={() => (opened = null)} onOpenTarget={(rel) => node && (opened = { path: node.dir + '/' + rel.replace(/^\.\//, ''), name: rel.replace(/^.*\//, '') })} onPickNode={(id) => g?.byId[id] && pick(id)} showHypothesis={size !== 'phone'} /></div>{:else}
+        {#if opened}<div class="note-in"><MarkdownPane path={opened.path} name={opened.name} kind="markdown" onExit={() => (opened = null)} onOpenTarget={(rel) => node && (opened = { path: node.dir + '/' + rel.replace(/^\.\//, ''), name: rel.replace(/^.*\//, '') })} onPickNode={(id) => g?.byId[id] && pick(id)} onOpenFile={openAbs} showHypothesis={size !== 'phone'} /></div>{:else}
         <div class="controls">
           <div class="stats left-stats">{@render statPills()}</div>
           <button type="button" class="btn" disabled={!parent} onclick={up}>Up <span class="mono key">Ctrl ↑</span></button>
           <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
           <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
         </div>
+        {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
         {@render currentList()}
         <div class="tabs">
           {#each groups as gp (gp.key)}
@@ -435,12 +439,13 @@
           <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search nodes</button>
         </nav>
         <section class="sheet" class:note-open={!!opened} aria-label="Node detail">
-          {#if opened}<div class="note-in"><MarkdownPane path={opened.path} name={opened.name} kind="markdown" onExit={() => (opened = null)} onOpenTarget={(rel) => node && (opened = { path: node.dir + '/' + rel.replace(/^\.\//, ''), name: rel.replace(/^.*\//, '') })} onPickNode={(id) => g?.byId[id] && pick(id)} showHypothesis={size !== 'phone'} /></div>
+          {#if opened}<div class="note-in"><MarkdownPane path={opened.path} name={opened.name} kind="markdown" onExit={() => (opened = null)} onOpenTarget={(rel) => node && (opened = { path: node.dir + '/' + rel.replace(/^\.\//, ''), name: rel.replace(/^.*\//, '') })} onPickNode={(id) => g?.byId[id] && pick(id)} onOpenFile={openAbs} showHypothesis={size !== 'phone'} /></div>
           {:else if openGroup === 'more'}
             <div class="sheet-head"><h2 class="cap">All neighbors</h2><button type="button" class="btn" onclick={() => (openGroup = null)}>Done</button></div>
             {#each groups as gp (gp.key)}{#each rowsOf(gp.ids) as n (n.id)}{@render row(n, gp.title)}{/each}{/each}
           {:else}
             <div class="sheet-fit" bind:clientHeight={sheetPx}>
+              {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
               <div class="stats">{@render statPills()}</div>
               {@render stageList()}
               {@render currentList()}

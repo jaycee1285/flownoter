@@ -52,3 +52,40 @@ const PERCENT_WIDTH = /\|\s*:?-+\s*\d+%\s*-+/;
 export function hasExtendedTables(source: string): boolean {
   return COLSPAN.test(source) || ROWSPAN.test(source) || PERCENT_WIDTH.test(source);
 }
+
+/** The repo folder name from a node's `repo:` value (`~/repos/x`, `~/repos/x/`, or bare `x`). */
+export function repoName(repo: string | null | undefined): string {
+  const v = (repo ?? '').trim().replace(/^["'`]|["'`]$/g, '').replace(/\/+$/, '');
+  if (!v || v.includes('<')) return ''; // empty or an unfilled template placeholder
+  return v.replace(/^.*\//, '');
+}
+
+/** A scratchpad file (scratchpad.md, scratchpad-foo.md): `[Heading]` lines start collapsible groups. */
+export const isScratchpad = (path: string): boolean => /(^|\/)scratchpad[^/]*\.md$/i.test(path);
+
+export type ScratchGroup = { title: string; body: string; links: number };
+
+/**
+ * Split a scratchpad body into a preamble and `[Heading]` groups. A group is a line that is only
+ * `[Heading]` and runs until the next such line. Fenced code is skipped so a `[x]` inside a fence
+ * doesn't split. Links = markdown links plus bare http(s) URLs in the group.
+ */
+export function splitScratchpad(body: string): { pre: string; groups: ScratchGroup[] } {
+  const pre: string[] = [];
+  const groups: { title: string; lines: string[] }[] = [];
+  let fence = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const h = !fence && line.match(/^\s*\[([^\]\n]+)\]\s*$/);
+    if (h) groups.push({ title: h[1].trim(), lines: [] });
+    else (groups.length ? groups[groups.length - 1].lines : pre).push(line);
+  }
+  const count = (t: string) => {
+    const stripped = t.replace(/\[[^\]]*\]\([^)\s]+[^)]*\)/g, '\u0001'); // [text](url): one link
+    return (stripped.match(/\u0001|https?:\/\/[^\s<>)]+/g) ?? []).length;
+  };
+  return {
+    pre: pre.join('\n'),
+    groups: groups.map((g) => { const body = g.lines.join('\n'); return { title: g.title, body, links: count(body) }; })
+  };
+}

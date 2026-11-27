@@ -8,11 +8,12 @@
   //   ## Subnodes  → rows with R/H lights
   // Everything else renders as ordinary markdown. Edit/Text modes are untouched (MarkdownPane).
   import { renderMarkdown, splitFrontmatter } from '$lib/markdown';
+  import RepoLinks from './RepoLinks.svelte';
 
   // onOpen: a to-test capture path (relative to the node folder); onPick: a subnode id to focus.
   // showHypothesis: false on the phone (John, 11-26: the band carries repo/health; the hypothesis is a
   // tap away in the MD, and it is as much agent reference as a reminder for him).
-  let { source, onOpen, onPick, showHypothesis = true }: { source: string; onOpen?: (rel: string) => void; onPick?: (id: string) => void; showHypothesis?: boolean } = $props();
+  let { source, onOpen, onPick, onOpenFile, showHypothesis = true }: { source: string; onOpen?: (rel: string) => void; onPick?: (id: string) => void; onOpenFile?: (path: string, name: string) => void; showHypothesis?: boolean } = $props();
 
   type Light = 'ok' | 'strained' | 'pain' | null;
   const LIGHT: Record<string, Light> = { green: 'ok', good: 'ok', yellow: 'strained', strained: 'strained', red: 'pain', painful: 'pain' };
@@ -84,6 +85,7 @@
 </script>
 
 <article class="proj">
+  <!-- below the read-only band (hypothesis), right-aligned: the repo's Taskboard / Scratchpad -->
   {#if hypothesis && showHypothesis}
     <header class="proj-head">
       {#if lights.length}
@@ -94,6 +96,8 @@
       <p class="proj-hyp">{hypothesis}</p>
     </header>
   {/if}
+
+  {#if fm.repo}<RepoLinks repo={fm.repo} onOpen={onOpenFile} />{/if}
 
   {#each sections as s}
     {#if s.kind === 'md'}
