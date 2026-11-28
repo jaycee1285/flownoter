@@ -204,6 +204,8 @@
         <NodeProjection source={working} onOpen={onOpenTarget} onPick={onPickNode} {onOpenFile} {showHypothesis} />
       {:else if mode === 'view' && isMarkdown && isScratchpad(path)}
         <ScratchpadView markdown={split.body} />
+      {:else if mode === 'view' && isMarkdown && /(^|\/)(TASKBOARD|WORKGRAPH)\.md$/i.test(path)}
+        <ScratchpadView markdown={split.body} board />
       {:else if mode === 'view'}
         <MdViewer markdown={split.body} />
       {:else if mode === 'edit'}

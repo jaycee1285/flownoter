@@ -7,14 +7,21 @@
   import MdViewer from './MdViewer.svelte';
   import { splitScratchpad } from '$lib/markdown';
 
-  let { markdown = '' }: { markdown?: string } = $props();
-  const parts = $derived(splitScratchpad(markdown));
+  // board: TASKBOARD.md / WORKGRAPH.md. Groups are the `## ` sections instead of `[Heading]` lines;
+  // the first (the live section, per ~/AGENTS.md) opens, the rest stay closed.
+  let { markdown = '', board = false }: { markdown?: string; board?: boolean } = $props();
+  function splitBoard(md: string) {
+    const chunks = md.split(/^(?=## )/m);
+    const pre = chunks[0].startsWith('## ') ? '' : chunks.shift() ?? '';
+    return { pre, groups: chunks.map((c) => { const nl = c.indexOf('\n'); const body = nl < 0 ? '' : c.slice(nl + 1); return { title: c.slice(3, nl < 0 ? undefined : nl).trim(), body, links: (body.match(/https?:\/\/|\]\(/g) ?? []).length }; }) };
+  }
+  const parts = $derived(board ? splitBoard(markdown) : splitScratchpad(markdown));
 </script>
 
 <article class="scratch">
   {#if parts.pre.trim()}<MdViewer markdown={parts.pre} />{/if}
-  {#each parts.groups as g}
-    <details class="grp">
+  {#each parts.groups as g, i}
+    <details class="grp" open={board && i === 0}>
       <summary>
         <span class="chev" aria-hidden="true">›</span>
         <span class="ttl">{g.title}</span>
