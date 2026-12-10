@@ -111,7 +111,7 @@ export function edgeLine(x1: number, y1: number, x2: number, y2: number, k: stri
   let color: string, width = 1, style = 'solid';
   if (k === 'touches') { color = hexA(th.accent, 0.7); width = 1.5; }
   else if (k === 'implementation') { color = hexA(th.fg, 0.4); style = 'dashed'; }
-  else if (k === 'md-link') { color = hexA(th.fg, 0.4); style = 'dotted'; width = 1.5; }
+  else if (k === 'md-link' || k === 'ref') { color = hexA(th.fg, 0.4); style = 'dotted'; width = 1.5; }
   else color = hexA(th.fg, 0.2);
   if (lit) { color = th.accent; width = 2; }
   return `left: ${x1.toFixed(1)}px; top: ${y1.toFixed(1)}px; width: ${len.toFixed(1)}px; height: 0; border-top: ${width}px ${style} ${color}; transform-origin: 0 0; transform: rotate(${deg.toFixed(2)}deg); opacity: ${op}; transition: opacity 0.15s;`;

@@ -10,10 +10,12 @@
   import Graph from '$lib/flow/Graph.svelte';
   import MarkdownPane from '$lib/components/MarkdownPane.svelte';
   import RepoLinks from '$lib/components/RepoLinks.svelte';
-  import { compact, indexGraph, neighborhood, type FData, chain, groupsFor, healthList, KIND_LABEL, type Graph as G, type Scan, type RelKey } from '$lib/flow/data';
+  import Walker from '$lib/components/Walker.svelte';
+  import { compact, indexGraph, neighborhood, type FData, chain, groupsFor, healthList, isPain, KIND_LABEL, type Graph as G, type Scan, type RelKey } from '$lib/flow/data';
   import { FALLBACK, themeFromActive, hexA, hColor, glyph, type Theme } from '$lib/flow/theme';
   import { loadTrials, type Trial } from '$lib/trials';
-  import { listFolder, type FolderEntry } from '$lib/traversal';
+  import { listFolder, type FolderEntry, type FolderListing } from '$lib/traversal';
+  import type { NodeRef } from '$lib/flow/data';
 
   // The flownotes tree is platform-dependent (laptop ~/syncthing/flownotes, phone
   // /storage/emulated/0/syncthing/flownotes); Rust owns the answer (`flownotes_root`).
@@ -51,7 +53,10 @@
   let searching = $state(false), query = $state(''), helpOpen = $state(false);
   let openGroup = $state<string | null>(null); // half + phone: one dropdown at a time
   let closed = $state<Record<string, boolean>>({}), full = $state<Record<string, boolean>>({}); // full screen sections
-  let stagePanel = $state<'inbox' | 'test' | null>(null);
+  let stagePanel = $state<'inbox' | 'test' | 'refs' | null>(null);
+  // Ctrl W has two modes: Nodes (name search) and Folders (the Walker, the old path-picker primitive,
+  // starting in the focused node's folder so its inbox/, to-test/, archive/ are one tap away).
+  let walkMode = $state(false), walkListing = $state<FolderListing | null>(null), walkErr = $state('');
   let trials = $state<Trial[]>([]), stageFiles = $state<FolderEntry[]>([]);
   // Captions for inbox / to-test captures: the frontmatter `title:`, else the filename without .md.
   let stageTitles = $state<Record<string, string>>({});
@@ -103,7 +108,13 @@
     return l.length ? l : [{ text: 'health not set', dot: `border: 1.5px solid ${th.muted};` }];
   });
   const kindLine = $derived(node && g ? KIND_LABEL[node.k] + (chain(g, focus)[0] !== focus ? ' · ' + g.byId[chain(g, focus)[0]].t : '') : '');
-  const stats = $derived(node ? ([['inbox', node.c.inbox, th.inbox, 'inbox'], ['to test', node.c.test, th.test, 'test'], ['current', node.c.cur, th.cur, null]] as const) : []);
+  const stats = $derived(node ? ([['inbox', node.c.inbox, th.inbox, 'inbox'], ['to test', node.c.test, th.test, 'test'], ['current', node.c.cur, th.cur, null], ...(node.refs?.length ? [['refs', node.refs.length, th.muted, 'refs']] : [])] as [string, number, string, 'inbox' | 'test' | 'refs' | null][]) : []);
+  // References (footers, then links.json entries). links.json state colours the dot like the stage
+  // pills; archived sorts last and hollow. Footers carry no state.
+  const STATE_ORDER: Record<string, number> = { current: 0, 'to-test': 1, inbox: 2, archived: 4 };
+  const refRows = $derived((node?.refs ?? []).map((r, i) => ({ r, i })).sort((a, b) =>
+    ((a.r.kind === 'link' ? 1 + (STATE_ORDER[a.r.state ?? ''] ?? 3) : 0) - (b.r.kind === 'link' ? 1 + (STATE_ORDER[b.r.state ?? ''] ?? 3) : 0)) || a.i - b.i).map((x) => x.r));
+  const stateColor = (st?: string) => st === 'current' ? th.cur : st === 'to-test' ? th.test : st === 'inbox' ? th.inbox : '';
   const cssVars = $derived(`--bg:${th.bg};--panel:${th.panel};--surface:${th.surface};--raised:${th.raised};--fg:${th.fg};--muted:${th.muted};--accent:${th.accent};--on-accent:${th.onAccent};--line:${hexA(th.fg, 0.1)};--faint:${hexA(th.fg, 0.25)};--mid:${hexA(th.fg, 0.45)};--accent-soft:${hexA(th.accent, 0.16)};--ok:${th.ok};--warn:${th.warn};--bad:${th.bad};--cur:${th.cur};--test:${th.test};--inbox:${th.inbox};color-scheme:${th.mode};`);
   const hits = $derived(g && query.trim() ? g.nodes.filter((n) => (n.t + ' ' + n.id).toLowerCase().includes(query.trim().toLowerCase())).slice(0, 30) : []);
   const flows = $derived(g ? g.nodes.filter((n) => n.k === 'flow').sort((a, b) => (a.t < b.t ? -1 : 1)) : []);
@@ -111,8 +122,13 @@
   // Rail (John, 11-24: a bit long at 88 nodes): flows with nothing pending anywhere inside them fold
   // into one "+n quiet flows" row, unless the focus is inside one. Pending = inbox + to test.
   const pendingIn = $derived.by(() => { const m: Record<string, number> = {}; for (const n of g?.nodes ?? []) m[n.f] = (m[n.f] ?? 0) + n.c.inbox + n.c.test; return m; });
-  const busyFlows = $derived(flows.filter((f) => (pendingIn[f.f] ?? 0) > 0 || onPath.has(f.id)));
-  const quietFlows = $derived(flows.filter((f) => !((pendingIn[f.f] ?? 0) > 0 || onPath.has(f.id))));
+  // Red pain anywhere inside a flow keeps it out of the quiet fold and sorts it to the top, with a count.
+  const painIn = $derived.by(() => { const m: Record<string, number> = {}; for (const n of g?.nodes ?? []) if (isPain(n)) m[n.f] = (m[n.f] ?? 0) + 1; return m; });
+  const busy = (f: { id: string; f: string }) => (pendingIn[f.f] ?? 0) > 0 || (painIn[f.f] ?? 0) > 0 || onPath.has(f.id);
+  const busyFlows = $derived(flows.filter(busy).sort((a, b) => (painIn[b.f] ?? 0) - (painIn[a.f] ?? 0)));
+  const quietFlows = $derived(flows.filter((f) => !busy(f)));
+  // Children in the rail: red pain first, then as listed.
+  const kidsOf = (id: string) => g!.adj[id].filter((e) => e.k === 'contains' && e.out).sort((a, b) => +isPain(g!.byId[b.id]) - +isPain(g!.byId[a.id]));
   let quietOpen = $state(false);
 
   function pick(id: string) {
@@ -175,10 +191,10 @@
   async function loadTheme() {
     try { const { invoke } = await import('@tauri-apps/api/core'); th = themeFromActive(await invoke('read_active_theme')); try { localStorage.setItem(THEME_KEY, JSON.stringify(th)); } catch {} } catch { /* keep the cached theme */ }
   }
-  async function toggleStage(which: 'inbox' | 'test') {
+  async function toggleStage(which: 'inbox' | 'test' | 'refs') {
     if (stagePanel === which) { stagePanel = null; return; }
     stagePanel = which; openGroup = null; trials = []; stageFiles = []; stageTitles = {};
-    if (!node) return;
+    if (!node || which === 'refs') return;
     const dir = node.dir;
     try { stageFiles = (await listFolder(dir + '/' + (which === 'inbox' ? 'inbox' : 'to-test'))).entries.filter((e) => e.kind !== 'folder' && !e.name.endsWith('.json')); } catch {}
     const shown = stageFiles.filter((f) => f.name.endsWith('.md'));
@@ -197,6 +213,35 @@
     }
   }
 
+  // A reference opens where it lives: a node is focused, a web link goes to the browser, a .md file
+  // opens in the note pane, a folder (or other file's folder) opens in the Walker.
+  async function openUrl(url: string) {
+    if (droid.AndroidChrome?.openUrl) { droid.AndroidChrome.openUrl(url); return; }
+    try { const { invoke } = await import('@tauri-apps/api/core'); await invoke('open_url', { url }); } catch (e) { error = String(e); }
+  }
+  function openRef(r: NodeRef) {
+    if (r.node && g?.byId[r.node]) { pick(r.node); return; }
+    if (/^https?:\/\//.test(r.target)) { void openUrl(r.target); return; }
+    if (!r.target) return;
+    if (/\.md$/i.test(r.target)) { opened = { path: r.target, name: r.label }; return; }
+    void openWalker(r.target);
+  }
+  async function walkTo(path: string) {
+    walkErr = '';
+    try { walkListing = await listFolder(path); }
+    catch { try { walkListing = await listFolder(path.replace(/\/[^/]*\/?$/, '')); } catch (e) { walkErr = String(e); } }
+  }
+  async function openWalker(path?: string) {
+    searching = true; walkMode = true; query = '';
+    await walkTo(path ?? node?.dir ?? (await rootPath()));
+  }
+  function walkOpen(e: FolderEntry) {
+    if (e.kind === 'folder') { void walkTo(e.absPath); return; }
+    opened = { path: e.absPath, name: e.name }; searching = false;
+  }
+  // The folder on screen in the Walker, when it is a node's folder: one tap focuses that node.
+  const walkNode = $derived(g && walkListing ? g.nodes.find((n) => n.dir === walkListing!.path && n.k !== 'flow') ?? g.nodes.find((n) => n.dir === walkListing!.path) ?? null : null);
+
   onMount(() => {
     void androidChrome(); void loadTheme(); void rescan();
     let unlisten: (() => void) | null = null, disposed = false;
@@ -213,8 +258,10 @@
       const k = e.key.toLowerCase();
       if (e.key === 'Escape') { if (opened) opened = null; else if (searching) searching = false; else if (helpOpen) helpOpen = false; else { openGroup = null; stagePanel = null; } return; }
       if (!e.ctrlKey || opened) return;
+      // Inside Ctrl W the Walker owns Ctrl ↑ / Ctrl O; only Ctrl W (close) passes through.
+      if (searching && k !== 'w') return;
       if (e.key === 'ArrowUp') { e.preventDefault(); up(); }
-      else if (k === 'w') { e.preventDefault(); searching = !searching; query = ''; }
+      else if (k === 'w') { e.preventDefault(); searching = !searching; query = ''; walkMode = false; }
       else if (k === 'o') { e.preventDefault(); openNote(); }
       else if (k === 'h') { e.preventDefault(); helpOpen = !helpOpen; }
     };
@@ -247,6 +294,14 @@
 {#snippet healthLine()}
   <span>{size === 'phone' ? (node ? KIND_LABEL[node.k] : '') : kindLine}</span>
   {#each health as x}<span class="hl"><span class="hdot" style={x.dot}></span>{x.text}</span>{/each}
+{/snippet}
+
+<!-- Top lines are the hypothesis (John's words). Without one, the summary shows, marked as a summary,
+     so it never passes for a hypothesis. -->
+{#snippet topLines(cls: string)}
+  {#if node?.s}<p class={cls}>{node.s}</p>
+  {:else if node?.sum}<p class="{cls} is-summary"><span class="sum-tag mono">Summary</span>{node.sum}</p>
+  {:else}<p class="{cls} muted">No hypothesis yet.</p>{/if}
 {/snippet}
 
 {#snippet statPills()}
@@ -294,8 +349,17 @@
 
 {#snippet stageList()}
   {#if stagePanel}
-    <section class="stage-list" aria-label={stagePanel === 'test' ? 'To test' : 'Inbox'}>
-      {#if stagePanel === 'test'}
+    <section class="stage-list" aria-label={stagePanel === 'test' ? 'To test' : stagePanel === 'refs' ? 'References' : 'Inbox'}>
+      {#if stagePanel === 'refs'}
+        <h2 class="cap">References <span class="mono">{refRows.length}</span></h2>
+        {#each refRows as r, i (i)}
+          <button type="button" class="row ref-row" class:archived={r.state === 'archived'} title={r.note ?? r.target} onclick={() => openRef(r)} disabled={!r.target && !r.node}>
+            <span class="vdot" style={r.kind !== 'link' ? `border:1.5px solid ${th.muted}` : stateColor(r.state) ? `background:${stateColor(r.state)}` : `border:1.5px solid ${th.muted}`}></span>
+            <span class="ref-main"><span class="ell strong">{r.label}</span>{#if r.note}<span class="ref-note clamp1 small muted">{r.note}</span>{/if}</span>
+            <span class="mono small muted">{r.node ? 'node' : r.kind === 'link' ? (r.state ?? 'link') : r.kind}</span>
+          </button>
+        {/each}
+      {:else if stagePanel === 'test'}
         <h2 class="cap">Trials <span class="mono">{trials.length}</span></h2>
         {#each trials as t (t.id)}
           <div class="trial">
@@ -306,9 +370,9 @@
         {:else}<p class="muted small">No trials yet.</p>{/each}
         <h2 class="cap">To test <span class="mono">{stageFiles.length}</span></h2>
       {/if}
-      {#each stageFiles as f (f.absPath)}
+      {#if stagePanel !== 'refs'}{#each stageFiles as f (f.absPath)}
         <button type="button" class="row" onclick={() => (opened = { path: f.absPath, name: f.name })}><span class="ell grow">{stageTitles[f.absPath] ?? f.name.replace(/\.md$/, '')}</span></button>
-      {:else}<p class="muted small">Nothing here.</p>{/each}
+      {:else}<p class="muted small">Nothing here.</p>{/each}{/if}
     </section>
   {/if}
 {/snippet}
@@ -331,7 +395,7 @@
         </div>
         <div class="col mid">
           <div class="title-row"><h1>{node.t}</h1><div class="meta">{@render healthLine()}</div></div>
-          <p class="top-lines clamp3">{node.s || 'No hypothesis yet.'}</p>
+          {@render topLines('top-lines clamp3')}
         </div>
         <div class="col right">
           <div class="legend">
@@ -346,11 +410,11 @@
           <h2 class="cap">Flows</h2>
           {#each [...busyFlows, ...(quietOpen ? quietFlows : [])] as f (f.id)}
             <button type="button" class="row rail-row" class:focus={f.id === focus} class:path={onPath.has(f.id)} onclick={() => pick(f.id)}>
-              {@render glyphBox(f, 24)}<span class="ell grow strong">{f.t}</span><span class="mono small muted">{pendingIn[f.f] || ''}</span>
+              {@render glyphBox(f, 24)}<span class="ell grow strong">{f.t}</span>{#if painIn[f.f]}<span class="pain-n mono small" title="{painIn[f.f]} in red pain"><span class="hdot" style="background:var(--bad)"></span>{painIn[f.f]}</span>{/if}<span class="mono small muted">{pendingIn[f.f] || ''}</span>
             </button>
             {#if onPath.has(f.id)}
               <div class="rail-kids">
-                {#each g.adj[f.id].filter((e) => e.k === 'contains' && e.out) as e (e.id)}
+                {#each kidsOf(f.id) as e (e.id)}
                   {@const k = g.byId[e.id]}
                   <button type="button" class="row rail-row" class:focus={k.id === focus} class:path={onPath.has(k.id)} onclick={() => pick(k.id)}>
                     {@render glyphBox(k)}<span class="ell grow">{k.t}</span><span class="mono small muted">{k.c.inbox + k.c.test + k.c.cur || ''}</span>
@@ -373,7 +437,7 @@
             <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
             <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
           </div>
-          {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
+          {#if node.k !== 'flow'}<RepoLinks repo={node.repo} nodeDir={node.dir} label={node.t} onOpen={openAbs} />{/if}
           <div class="stats">{@render statPills()}</div>
           {@render stageList()}
           {@render currentList()}
@@ -397,7 +461,7 @@
       <header class="band half-band">
         <div class="crumbline small muted"><span class="brand">flownoter</span><span class="ell grow">{crumb}</span><span class="theme-chip"><span class="sdot" style="background:var(--accent)"></span>{th.name} · active.json</span></div>
         <div class="title-row"><h1>{node.t}</h1><div class="meta">{@render healthLine()}</div></div>
-        <p class="top-lines clamp3 half-lines">{node.s || 'No hypothesis yet.'}</p>
+        {@render topLines('top-lines clamp3 half-lines')}
       </header>
       {@const rest = H - 153}
       <main class="graph-cell" style="height:{Math.floor(rest / 2)}px"><Graph {g} {focus} {th} w={W} h={Math.floor(rest / 2)} onPick={pick} cap={8} cap2={14} /></main>
@@ -409,7 +473,7 @@
           <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
           <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
         </div>
-        {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
+        {#if node.k !== 'flow'}<RepoLinks repo={node.repo} nodeDir={node.dir} label={node.t} onOpen={openAbs} />{/if}
         {@render currentList()}
         <div class="tabs">
           {#each groups as gp (gp.key)}
@@ -445,7 +509,7 @@
             {#each groups as gp (gp.key)}{#each rowsOf(gp.ids) as n (n.id)}{@render row(n, gp.title)}{/each}{/each}
           {:else}
             <div class="sheet-fit" bind:clientHeight={sheetPx}>
-              {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
+              {#if node.k !== 'flow'}<RepoLinks repo={node.repo} nodeDir={node.dir} label={node.t} onOpen={openAbs} />{/if}
               <div class="stats">{@render statPills()}</div>
               {@render stageList()}
               {@render currentList()}
@@ -459,11 +523,26 @@
   {/if}
 
   {#if searching && g}
-    <div class="overlay" role="dialog" aria-label="Search nodes">
+    <div class="overlay" role="dialog" aria-label={walkMode ? 'Walk folders' : 'Search nodes'}>
       <div class="search-box">
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="search" placeholder="Search nodes" bind:value={query} autofocus />
-        <div class="hits">{#each hits as n (n.id)}{@render row(n, n.f)}{/each}</div>
+        <div class="mode-tabs" role="tablist">
+          <button type="button" role="tab" class="tab" class:on={!walkMode} aria-selected={!walkMode} onclick={() => (walkMode = false)}>Nodes</button>
+          <button type="button" role="tab" class="tab" class:on={walkMode} aria-selected={walkMode} onclick={() => openWalker()}>Folders</button>
+        </div>
+        {#if walkMode}
+          {#if walkNode && walkNode.id !== focus}<button type="button" class="btn walk-node" onclick={() => { pick(walkNode!.id); searching = false; }}>Go to node: {walkNode.t}</button>{/if}
+          {#if walkErr}<p class="err small">{walkErr}</p>{/if}
+          {#if walkListing}
+            <div class="walker-cell">
+              <Walker initialPath={walkListing.path} listing={walkListing} loadOnMount={false} tapOpens rootName="flownotes"
+                onOpenPath={listFolder} onPathChange={(ev) => (walkListing = ev.listing)} onOpen={(ev) => walkOpen(ev.entry)} />
+            </div>
+          {/if}
+        {:else}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="search" placeholder="Search nodes" bind:value={query} autofocus />
+          <div class="hits">{#each hits as n (n.id)}{@render row(n, n.f)}{/each}</div>
+        {/if}
         <button type="button" class="btn" onclick={() => (searching = false)}>Close <span class="mono key">Esc</span></button>
       </div>
     </div>
@@ -471,7 +550,7 @@
   {#if helpOpen}
     <div class="overlay" role="dialog" aria-label="Keys">
       <div class="search-box mono small">
-        <div>Ctrl ↑ up to parent</div><div>Ctrl W search nodes</div><div>Ctrl O open note</div><div>Ctrl H this help</div><div>Esc back / close</div>
+        <div>Ctrl ↑ up to parent</div><div>Ctrl W search nodes · Folders tab walks the tree</div><div>Ctrl O open note</div><div>Ctrl H this help</div><div>Esc back / close</div>
         <div class="muted">In a note: Ctrl R / E / T read, edit, text · Ctrl S save</div>
         <button type="button" class="btn" onclick={() => (helpOpen = false)}>Close</button>
       </div>
@@ -491,6 +570,15 @@
   .clamp1, .clamp2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
   .clamp1 { -webkit-line-clamp: 1; line-clamp: 1; } .clamp2 { -webkit-line-clamp: 2; line-clamp: 2; }
   .clamp3 { -webkit-line-clamp: 3; line-clamp: 3; } .clamp5 { -webkit-line-clamp: 5; line-clamp: 5; }
+  .mode-tabs { display: flex; gap: 6px; }
+  .walker-cell { min-height: 0; max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .walk-node { align-self: flex-start; }
+  .ref-row { align-items: center; gap: 10px; min-height: 44px; }
+  .ref-row.archived { opacity: 0.6; }
+  .ref-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; text-align: left; }
+  .clamp1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .is-summary { color: var(--muted); }
+  .sum-tag { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; margin-right: 8px; padding: 1px 6px; border: 1px solid var(--faint); border-radius: 4px; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-style: normal; }
   .top-lines { margin: 0; font-family: 'IBM Plex Serif', Georgia, serif; text-align: justify; hyphens: auto; }
   .band { flex: 0 0 auto; box-sizing: border-box; border-bottom: 1px solid var(--line); }
   .brand { font-weight: 700; font-size: 15px; color: var(--fg); }

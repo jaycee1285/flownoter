@@ -220,6 +220,16 @@ fn flownotes_root() -> Result<String, String> {
     path_to_string(home_dir()?.join("syncthing/flownotes"))
 }
 
+/// A reference's web link (htmlRef, links.json url) in the desktop browser. http(s) only; the
+/// phone uses AndroidChrome.openUrl instead. No plugin: one xdg-open, detached.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(format!("not a web link: {url}"));
+    }
+    std::process::Command::new("xdg-open").arg(&url).spawn().map(|_| ()).map_err(|e| format!("xdg-open: {e}"))
+}
+
 /// Trials beside a node's node.md: `trials.jsonl` plus any `.sync-conflict` copies, merged by id.
 #[tauri::command]
 fn read_trials(dir: String) -> Result<trials::TrialSet, String> {
@@ -356,6 +366,7 @@ pub fn run() {
             append_trial,
             read_active_theme,
             flownotes_root,
+            open_url,
             watcher::watch_root,
             watcher::unwatch_root
         ])

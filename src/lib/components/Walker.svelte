@@ -14,6 +14,7 @@
     listing: externalListing = null,
     loadOnMount = true,
     rootName = 'local',
+    tapOpens = false,
     onOpenPath,
     onPathChange,
     onActiveChange,
@@ -24,6 +25,8 @@
     listing?: FolderListing | null;
     loadOnMount?: boolean;
     rootName?: string;
+    /** Touch (flownoter Ctrl W): a click or Enter opens the row; arrow keys still only move. */
+    tapOpens?: boolean;
     onOpenPath?: (path: string) => Promise<FolderListing>;
     onPathChange?: (event: WalkerPathEvent) => void;
     onActiveChange?: (event: WalkerEntryEvent) => void;
@@ -128,6 +131,7 @@
   function selectEntry(entry: FolderEntry): void {
     activeId = entry.absPath;
     emitActiveChange({ entry, listing });
+    if (tapOpens) emitOpen({ entry, listing });
   }
 
   function openSelected(): void {

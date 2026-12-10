@@ -29,8 +29,10 @@ pub struct GraphNode {
     pub pain_health: Option<String>,
     /// Frontmatter `health`, else the worse of repo_health/pain_health (red > yellow > green).
     pub health: Option<String>,
-    /// `hypothesis`, else `summary`, else `purpose` (the top lines; DESIGN.md §6).
+    /// Frontmatter `hypothesis` only (the top lines; DESIGN.md §6). John's words, never a summary.
     pub hypothesis: Option<String>,
+    /// `summary`, else `purpose`: shown, marked as a summary, when there is no hypothesis.
+    pub summary: Option<String>,
     /// Files in `inbox/` and `to-test/` beside node.md, excluding `*.json` ledgers and dotfiles.
     pub inbox_files: usize,
     pub to_test_files: usize,
@@ -40,6 +42,48 @@ pub struct GraphNode {
     pub in_progress: Vec<String>,
     /// Trials beside node.md (trials.jsonl + conflict copies, merged by id). Counted into "to test".
     pub trials: usize,
+    /// Footer `fileRef:` / `htmlRef:` / `fsRef:` lines, then `links.json` entries filed to this node.
+    pub refs: Vec<NodeRef>,
+}
+
+/// One reference out of a node: a footer line, or a links.json entry (which carries a state).
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct NodeRef {
+    /// fileRef | htmlRef | fsRef | link
+    pub kind: String,
+    /// What to show: the links.json id, else the target's last path segment.
+    pub label: String,
+    /// As written: a URL, or a path (`~/…` or absolute; a links.json `file` is made absolute).
+    pub target: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// The node id when the target is a node file (or a links.json id that is a node).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+}
+
+/// `fileRef:` / `htmlRef:` / `fsRef:` footer lines in a body, in order: (kind, target).
+pub fn ref_lines(body: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in body.lines() {
+        let t = line.trim();
+        for k in ["fileRef", "htmlRef", "fsRef"] {
+            if let Some(rest) = t.strip_prefix(k).and_then(|r| r.strip_prefix(':')) {
+                let v = rest.trim().trim_matches('`');
+                if !v.is_empty() {
+                    out.push((k.to_string(), v.to_string()));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn last_segment(t: &str) -> String {
+    let t = t.trim_end_matches('/');
+    t.rsplit('/').next().unwrap_or(t).to_string()
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -69,6 +113,8 @@ pub struct Backlink {
 }
 
 const LEDGERS: [&str; 3] = ["inbox.json", "to-test.json", "archive.json"];
+/// A node's master link list (compositor-and-utilities, oneoffs): entries with id/subnode/state/url/note.
+const LINKS: &str = "links.json";
 
 /// Wiki-link targets in `body`, in order, with `|alias`, `#heading` and `^block` removed and
 /// lowercased. Clipping junk is dropped: `[[Image: ..]]`, `[[!..]]` and empty targets.
@@ -234,6 +280,7 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
 
     let mut docs: Vec<Doc> = Vec::new();
     let mut ledgers: Vec<PathBuf> = Vec::new();
+    let mut link_lists: Vec<PathBuf> = Vec::new();
     for entry in WalkDir::new(root)
         .sort_by_file_name()
         .into_iter()
@@ -247,6 +294,8 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
         let path = entry.path().to_path_buf();
         if LEDGERS.contains(&name.as_str()) {
             ledgers.push(path);
+        } else if name == LINKS {
+            link_lists.push(path);
         } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
             let raw = std::fs::read_to_string(&path).unwrap_or_default();
             let fm = parse_frontmatter_json(&raw).unwrap_or(Value::Null);
@@ -290,12 +339,14 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             repo_health,
             pain_health,
             health,
-            hypothesis: str_field(&d.fm, "hypothesis").or_else(|| str_field(&d.fm, "summary")).or_else(|| str_field(&d.fm, "purpose")),
+            hypothesis: str_field(&d.fm, "hypothesis").filter(|h| !h.trim().is_empty()),
+            summary: str_field(&d.fm, "summary").or_else(|| str_field(&d.fm, "purpose")),
             inbox_files: if is_node_md { stage_files(&d.path, "inbox") } else { 0 },
             to_test_files: if is_node_md { stage_files(&d.path, "to-test") } else { 0 },
             current: if is_node_md { current_lines(&d.body) } else { Vec::new() },
             in_progress: if is_node_md { section_lines(&d.body, "in progress") } else { Vec::new() },
             trials: match (is_node_md, d.path.parent()) { (true, Some(dir)) => crate::trials::read_trials(dir).trials.len(), _ => 0 },
+            refs: Vec::new(),
         });
     }
 
@@ -403,6 +454,55 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             let target = str_field(e, "id").or_else(|| str_field(e, "url"));
             let (Some(target), Some(state)) = (target, str_field(e, "state")) else { continue };
             push(&mut edges, &owner, target, "ledger", true, Some(state));
+        }
+    }
+
+    // References. A footer path that is a node file also becomes a `ref` edge; so does a
+    // links.json entry whose id is a node. Paths resolve with `~` = home (expand_home).
+    let index: HashMap<String, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i)).collect();
+    let resolve = |t: &str| -> Option<String> {
+        if t.contains("://") {
+            return None;
+        }
+        let abs = if t.starts_with('~') { crate::expand_home(t.to_string()).ok()? } else { PathBuf::from(t) };
+        by_path.get(&normalize(&abs)).filter(|ep| node_ids.contains(*ep)).cloned()
+    };
+    for d in &docs {
+        let Some(id) = &d.id else { continue };
+        let Some(&i) = index.get(id) else { continue };
+        if nodes[i].path != d.path.to_string_lossy() {
+            continue; // a duplicate id's second file
+        }
+        for (kind, target) in ref_lines(&d.body) {
+            let node = resolve(&target);
+            if let Some(n) = &node {
+                push(&mut edges, id, n.clone(), "ref", true, None);
+            }
+            nodes[i].refs.push(NodeRef { label: last_segment(&target), kind, target, state: None, note: None, node });
+        }
+    }
+    for lp in &link_lists {
+        let Ok(raw) = std::fs::read_to_string(lp) else { continue };
+        let Ok(json) = serde_json::from_str::<Value>(&raw) else { continue };
+        let list_owner = str_field(&json, "node").filter(|n| index.contains_key(n)).or_else(|| lp.parent().and_then(|d| dir_node.get(d).cloned()));
+        for e in json.get("entries").and_then(|v| v.as_array()).into_iter().flatten() {
+            let owner = str_field(e, "subnode").filter(|n| index.contains_key(n)).or_else(|| list_owner.clone());
+            let Some(owner) = owner else { continue };
+            let i = index[&owner];
+            let eid = str_field(e, "id");
+            let target = match (str_field(e, "url"), str_field(e, "file")) {
+                (Some(u), _) => u,
+                (None, Some(f)) if f.starts_with('/') || f.starts_with('~') => f,
+                (None, Some(f)) => Path::new(&nodes[i].path).parent().map(|p| p.join(&f).to_string_lossy().to_string()).unwrap_or(f),
+                (None, None) => String::new(),
+            };
+            let node = eid.clone().filter(|x| node_ids.contains(x) && *x != owner);
+            let state = str_field(e, "state");
+            if let Some(n) = &node {
+                push(&mut edges, &owner, n.clone(), "ref", true, state.clone());
+            }
+            let label = eid.unwrap_or_else(|| last_segment(&target));
+            nodes[i].refs.push(NodeRef { kind: "link".into(), label, target, state, note: str_field(e, "note"), node });
         }
     }
 
@@ -551,6 +651,19 @@ mod tests {
         }
         let by_path = backlinks(&fixtures(), "personal-development/mindframe/implementations/daylight/node.md").unwrap();
         assert_eq!(by_path.len(), b.len());
+    }
+
+    #[test]
+    fn footer_refs_parse() {
+        let body = "x\nfileRef: ~/repos/a/README.md\n  htmlRef: https://github.com/o/r\nfsRef: `/tmp/x`\nfileRefs: no\n";
+        assert_eq!(
+            ref_lines(body),
+            vec![
+                ("fileRef".to_string(), "~/repos/a/README.md".to_string()),
+                ("htmlRef".to_string(), "https://github.com/o/r".to_string()),
+                ("fsRef".to_string(), "/tmp/x".to_string()),
+            ]
+        );
     }
 
     /// Read-only scan of the live tree. `cargo test live_scan -- --ignored --nocapture`.

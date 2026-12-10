@@ -7,10 +7,12 @@
   import { listFolder } from '$lib/traversal';
   import { repoName } from '$lib/markdown';
 
-  let { repo, onOpen }: { repo?: string | null; onOpen?: (path: string, name: string) => void } = $props();
+  // A node with no repo (doghouse) keeps its scratchpad beside node.md (John, 2026-12-10); `nodeDir`
+  // and `label` cover that case. No taskboard there: boards belong to repos.
+  let { repo, nodeDir = '', label = '', onOpen }: { repo?: string | null; nodeDir?: string; label?: string; onOpen?: (path: string, name: string) => void } = $props();
 
-  const name = $derived(repoName(repo));
-  const dir = $derived(name ? `~/syncthing/repos/${name}` : '');
+  const name = $derived(repoName(repo) || label);
+  const dir = $derived(repoName(repo) ? `~/syncthing/repos/${repoName(repo)}` : nodeDir);
   let have = $state<{ taskboard: string | null; scratchpad: string | null; workgraph?: boolean }>({ taskboard: null, scratchpad: null });
 
   $effect(() => {
@@ -24,7 +26,8 @@
         const f = (n: string) => l.entries.find((e) => e.kind !== 'folder' && e.name === n)?.absPath ?? null;
         // WORKGRAPH.md (rare) is an accepted alternative to TASKBOARD.md and wins when both exist.
         const wg = f('WORKGRAPH.md');
-        have = { taskboard: wg ?? f('TASKBOARD.md'), scratchpad: f('scratchpad.md'), workgraph: !!wg };
+        const isRepo = !!repoName(repo);
+        have = { taskboard: isRepo ? wg ?? f('TASKBOARD.md') : null, scratchpad: f('scratchpad.md'), workgraph: isRepo && !!wg };
       })
       .catch(() => {}); // no folder yet: no buttons
     return () => { live = false; };

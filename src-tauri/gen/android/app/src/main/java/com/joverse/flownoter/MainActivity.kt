@@ -70,4 +70,15 @@ class ChromeInterface(private val activity: AppCompatActivity) {
       c.isAppearanceLightNavigationBars = lightTheme
     }
   }
+
+  // A reference's web link (htmlRef, links.json url) opens in the phone's browser, not the WebView.
+  @JavascriptInterface
+  fun openUrl(url: String) {
+    if (!url.startsWith("http://") && !url.startsWith("https://")) return
+    activity.runOnUiThread {
+      try {
+        activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+      } catch (_: Exception) {}
+    }
+  }
 }
