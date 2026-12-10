@@ -437,7 +437,7 @@
             <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
             <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
           </div>
-          {#if node.k !== 'flow'}<RepoLinks repo={node.repo} nodeDir={node.dir} label={node.t} onOpen={openAbs} />{/if}
+          {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
           <div class="stats">{@render statPills()}</div>
           {@render stageList()}
           {@render currentList()}
@@ -473,7 +473,7 @@
           <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
           <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
         </div>
-        {#if node.k !== 'flow'}<RepoLinks repo={node.repo} nodeDir={node.dir} label={node.t} onOpen={openAbs} />{/if}
+        {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
         {@render currentList()}
         <div class="tabs">
           {#each groups as gp (gp.key)}
@@ -509,7 +509,7 @@
             {#each groups as gp (gp.key)}{#each rowsOf(gp.ids) as n (n.id)}{@render row(n, gp.title)}{/each}{/each}
           {:else}
             <div class="sheet-fit" bind:clientHeight={sheetPx}>
-              {#if node.k !== 'flow'}<RepoLinks repo={node.repo} nodeDir={node.dir} label={node.t} onOpen={openAbs} />{/if}
+              {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
               <div class="stats">{@render statPills()}</div>
               {@render stageList()}
               {@render currentList()}
