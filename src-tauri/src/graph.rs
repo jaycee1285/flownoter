@@ -132,6 +132,9 @@ pub struct Backlink {
 const LEDGERS: [&str; 3] = ["inbox.json", "to-test.json", "archive.json"];
 /// A node's master link list (compositor-and-utilities, oneoffs): entries with id/subnode/state/url/note.
 const LINKS: &str = "links.json";
+/// John's batch review record (`other/flownote-review-decisions.json`): `decisions[].decision` with
+/// url/state/note, `decisions[].node`. Counts as handled links, below any real ledger (John, 2026-12-11).
+const DECISIONS: &str = "flownote-review-decisions.json";
 
 /// Wiki-link targets in `body`, in order, with `|alias`, `#heading` and `^block` removed and
 /// lowercased. Clipping junk is dropped: `[[Image: ..]]`, `[[!..]]` and empty targets.
@@ -298,6 +301,7 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
     let mut docs: Vec<Doc> = Vec::new();
     let mut ledgers: Vec<PathBuf> = Vec::new();
     let mut link_lists: Vec<PathBuf> = Vec::new();
+    let mut decision_files: Vec<PathBuf> = Vec::new();
     for entry in WalkDir::new(root)
         .sort_by_file_name()
         .into_iter()
@@ -313,6 +317,8 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             ledgers.push(path);
         } else if name == LINKS {
             link_lists.push(path);
+        } else if name == DECISIONS {
+            decision_files.push(path);
         } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
             let raw = std::fs::read_to_string(&path).unwrap_or_default();
             let fm = parse_frontmatter_json(&raw).unwrap_or(Value::Null);
@@ -528,6 +534,19 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             }
             let label = eid.unwrap_or_else(|| last_segment(&target));
             nodes[i].refs.push(NodeRef { kind: "link".into(), label, target, state, note: str_field(e, "note"), node });
+        }
+    }
+
+    for dp in &decision_files {
+        let Ok(raw) = std::fs::read_to_string(dp) else { continue };
+        let Ok(json) = serde_json::from_str::<Value>(&raw) else { continue };
+        for row in json.get("decisions").and_then(|v| v.as_array()).into_iter().flatten() {
+            let Some(d) = row.get("decision") else { continue };
+            let url = str_field(d, "url").or_else(|| str_field(row, "url"));
+            if let (Some(url), Some(state)) = (url, str_field(d, "state")) {
+                let node = str_field(row, "node").unwrap_or_default();
+                links.push(LedgerLink { url, state, node, id: str_field(d, "id"), note: str_field(d, "note"), ledger: "decisions".into() });
+            }
         }
     }
 

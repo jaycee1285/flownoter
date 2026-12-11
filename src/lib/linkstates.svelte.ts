@@ -44,16 +44,20 @@ const RANK: Record<string, number> = { archived: 4, current: 3, 'to-test': 2, in
 
 let index = $state<Record<string, LinkState>>({});
 
+// `decisions` (the batch review record) can be older than a later ledger choice, so it only sets
+// the state when no real ledger knows the URL; it stays in `all` for the hover.
 export function setLedgerLinks(links: LedgerLink[] | undefined) {
   const m: Record<string, LinkState> = {};
-  for (const l of links ?? []) {
+  const fromLedger = new Set<string>();
+  const ordered = [...(links ?? [])].sort((a, b) => +(a.ledger === 'decisions') - +(b.ledger === 'decisions'));
+  for (const l of ordered) {
     const k = normalizeUrl(l.url);
+    const real = l.ledger !== 'decisions';
     const cur = m[k];
-    if (!cur) m[k] = { state: l.state, node: l.node, all: [l] };
-    else {
-      cur.all.push(l);
-      if ((RANK[l.state] ?? 0) > (RANK[cur.state] ?? 0)) { cur.state = l.state; cur.node = l.node; }
-    }
+    if (!cur) { m[k] = { state: l.state, node: l.node, all: [l] }; if (real) fromLedger.add(k); continue; }
+    cur.all.push(l);
+    if (!real && fromLedger.has(k)) continue;
+    if ((RANK[l.state] ?? 0) > (RANK[cur.state] ?? 0)) { cur.state = l.state; cur.node = l.node; }
   }
   index = m;
 }
