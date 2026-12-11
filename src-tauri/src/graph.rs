@@ -102,6 +102,23 @@ pub struct GraphEdge {
 pub struct GraphData {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
+    /// Every ledger entry that carries a `url` (stage JSONs and links.json): the record of handled
+    /// links, so the UI can mark a URL wherever it appears (John, 2026-12-11: "so I don't re-open them").
+    pub links: Vec<LedgerLink>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct LedgerLink {
+    pub url: String,
+    pub state: String,
+    /// The node that owns the ledger (links.json: the entry's `subnode` when it is a node).
+    pub node: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// inbox | to-test | archive | links
+    pub ledger: String,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -433,6 +450,7 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
         }
     }
 
+    let mut links: Vec<LedgerLink> = Vec::new();
     // Stage ledgers: the owning node is the nearest ancestor directory with a node.md.
     for lp in &ledgers {
         let Ok(raw) = std::fs::read_to_string(lp) else { continue };
@@ -450,7 +468,11 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             cur = dir.parent();
         }
         let Some(owner) = owner.or_else(|| str_field(&json, "node")) else { continue };
+        let ledger = lp.file_name().and_then(|n| n.to_str()).unwrap_or("").trim_end_matches(".json").to_string();
         for e in json.get("entries").and_then(|v| v.as_array()).into_iter().flatten() {
+            if let (Some(url), Some(state)) = (str_field(e, "url"), str_field(e, "state")) {
+                links.push(LedgerLink { url, state, node: owner.clone(), id: str_field(e, "id"), note: str_field(e, "note"), ledger: ledger.clone() });
+            }
             let target = str_field(e, "id").or_else(|| str_field(e, "url"));
             let (Some(target), Some(state)) = (target, str_field(e, "state")) else { continue };
             push(&mut edges, &owner, target, "ledger", true, Some(state));
@@ -498,6 +520,9 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             };
             let node = eid.clone().filter(|x| node_ids.contains(x) && *x != owner);
             let state = str_field(e, "state");
+            if let (Some(url), Some(st)) = (str_field(e, "url"), state.clone()) {
+                links.push(LedgerLink { url, state: st, node: owner.clone(), id: eid.clone(), note: str_field(e, "note"), ledger: "links".into() });
+            }
             if let Some(n) = &node {
                 push(&mut edges, &owner, n.clone(), "ref", true, state.clone());
             }
@@ -506,7 +531,7 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
         }
     }
 
-    Ok(GraphData { nodes, edges })
+    Ok(GraphData { nodes, edges, links })
 }
 
 /// Resolved edges pointing at `id_or_path` (a node id, or an absolute/root-relative file path),

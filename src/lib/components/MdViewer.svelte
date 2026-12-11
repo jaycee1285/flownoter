@@ -3,16 +3,41 @@
   // so John's extended-table grammar (colspan/rowspan/multi-row headers/percent
   // widths) shows the way he reads it. Content is local, operator-owned markdown.
   import { renderMarkdown } from '$lib/markdown';
+  import { linkState } from '$lib/linkstates.svelte';
 
   let { markdown = '' }: { markdown?: string } = $props();
 
   const html = $derived(renderMarkdown(markdown));
+
+  // A link already in a ledger gets a chip after it: its state and owning node (John, 2026-12-11:
+  // "so I don't re-open them"). Re-runs when the html or the ledger index changes.
+  let box: HTMLDivElement | undefined = $state();
+  $effect(() => {
+    void html;
+    if (!box) return;
+    for (const old of box.querySelectorAll('.lstate')) old.remove();
+    for (const a of box.querySelectorAll<HTMLAnchorElement>('a[href^="http"]')) {
+      const ls = linkState(a.getAttribute('href') ?? '');
+      if (!ls) continue;
+      const chip = document.createElement('span');
+      chip.className = 'lstate';
+      chip.dataset.state = ls.state;
+      chip.textContent = `${ls.state} · ${ls.node}`;
+      chip.title = ls.all.map((l) => `${l.state} in ${l.node} (${l.ledger}.json)${l.note ? ': ' + l.note : ''}`).join('\n');
+      a.after(chip);
+    }
+  });
 </script>
 
 <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-<div class="md-body">{@html html}</div>
+<div class="md-body" bind:this={box}>{@html html}</div>
 
 <style>
+  .md-body :global(.lstate) { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font: 600 11px/1.6 'IBM Plex Mono', ui-monospace, monospace; vertical-align: 1px; border: 1px solid var(--faint, #8888); color: var(--muted, inherit); white-space: nowrap; }
+  .md-body :global(.lstate[data-state='archived']) { text-decoration: line-through; }
+  .md-body :global(.lstate[data-state='current']) { border-color: var(--cur); color: var(--cur); }
+  .md-body :global(.lstate[data-state='to-test']) { border-color: var(--test); color: var(--test); }
+  .md-body :global(.lstate[data-state='inbox']) { border-color: var(--inbox); color: var(--inbox); }
   .md-body {
     font-size: 16px;
     line-height: 1.55;

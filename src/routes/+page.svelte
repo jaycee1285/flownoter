@@ -16,6 +16,7 @@
   import { loadTrials, type Trial } from '$lib/trials';
   import { listFolder, type FolderEntry, type FolderListing } from '$lib/traversal';
   import type { NodeRef } from '$lib/flow/data';
+  import { setLedgerLinks, linkState } from '$lib/linkstates.svelte';
 
   // The flownotes tree is platform-dependent (laptop ~/syncthing/flownotes, phone
   // /storage/emulated/0/syncthing/flownotes); Rust owns the answer (`flownotes_root`).
@@ -112,7 +113,8 @@
   // References (footers, then links.json entries). links.json state colours the dot like the stage
   // pills; archived sorts last and hollow. Footers carry no state.
   const STATE_ORDER: Record<string, number> = { current: 0, 'to-test': 1, inbox: 2, archived: 4 };
-  const refRows = $derived((node?.refs ?? []).map((r, i) => ({ r, i })).sort((a, b) =>
+  // A footer htmlRef has no state of its own; it takes the ledger's when the URL is there.
+  const refRows = $derived((node?.refs ?? []).map((r) => (r.kind !== 'link' && !r.state && linkState(r.target) ? { ...r, state: linkState(r.target)!.state } : r)).map((r, i) => ({ r, i })).sort((a, b) =>
     ((a.r.kind === 'link' ? 1 + (STATE_ORDER[a.r.state ?? ''] ?? 3) : 0) - (b.r.kind === 'link' ? 1 + (STATE_ORDER[b.r.state ?? ''] ?? 3) : 0)) || a.i - b.i).map((x) => x.r));
   const stateColor = (st?: string) => st === 'current' ? th.cur : st === 'to-test' ? th.test : st === 'inbox' ? th.inbox : '';
   const cssVars = $derived(`--bg:${th.bg};--panel:${th.panel};--surface:${th.surface};--raised:${th.raised};--fg:${th.fg};--muted:${th.muted};--accent:${th.accent};--on-accent:${th.onAccent};--line:${hexA(th.fg, 0.1)};--faint:${hexA(th.fg, 0.25)};--mid:${hexA(th.fg, 0.45)};--accent-soft:${hexA(th.accent, 0.16)};--ok:${th.ok};--warn:${th.warn};--bad:${th.bad};--cur:${th.cur};--test:${th.test};--inbox:${th.inbox};color-scheme:${th.mode};`);
@@ -159,6 +161,7 @@
       const { invoke } = await import('@tauri-apps/api/core');
       const root = await rootPath();
       const scan = await invoke<Scan>('scan_graph', { root });
+      setLedgerLinks(scan.links);
       fdata = compact(scan, root);
       g = indexGraph(fdata);
       if (!g.byId[focus]) {
@@ -351,12 +354,12 @@
   {#if stagePanel}
     <section class="stage-list" aria-label={stagePanel === 'test' ? 'To test' : stagePanel === 'refs' ? 'References' : 'Inbox'}>
       {#if stagePanel === 'refs'}
-        <h2 class="cap">References <span class="mono">{refRows.length}</span></h2>
+        <h2 class="cap">References <span class="mono">{refRows.length}</span><button type="button" class="link-help small" onclick={async () => (opened = { path: (await rootPath()) + '/links.md', name: 'How links move' })}>How links move</button></h2>
         {#each refRows as r, i (i)}
           <button type="button" class="row ref-row" class:archived={r.state === 'archived'} title={r.note ?? r.target} onclick={() => openRef(r)} disabled={!r.target && !r.node}>
-            <span class="vdot" style={r.kind !== 'link' ? `border:1.5px solid ${th.muted}` : stateColor(r.state) ? `background:${stateColor(r.state)}` : `border:1.5px solid ${th.muted}`}></span>
+            <span class="vdot" style={stateColor(r.state) ? `background:${stateColor(r.state)}` : `border:1.5px solid ${th.muted}`}></span>
             <span class="ref-main"><span class="ell strong">{r.label}</span>{#if r.note}<span class="ref-note clamp1 small muted">{r.note}</span>{/if}</span>
-            <span class="mono small muted">{r.node ? 'node' : r.kind === 'link' ? (r.state ?? 'link') : r.kind}</span>
+            <span class="mono small muted">{r.node ? 'node' : r.state ?? (r.kind === 'link' ? 'link' : r.kind)}</span>
           </button>
         {/each}
       {:else if stagePanel === 'test'}
@@ -570,6 +573,7 @@
   .clamp1, .clamp2 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
   .clamp1 { -webkit-line-clamp: 1; line-clamp: 1; } .clamp2 { -webkit-line-clamp: 2; line-clamp: 2; }
   .clamp3 { -webkit-line-clamp: 3; line-clamp: 3; } .clamp5 { -webkit-line-clamp: 5; line-clamp: 5; }
+  .link-help { appearance: none; border: 0; background: none; color: var(--accent); font: inherit; text-transform: none; letter-spacing: 0; margin-left: auto; padding: 4px 0 4px 12px; min-height: 32px; cursor: pointer; float: right; }
   .mode-tabs { display: flex; gap: 6px; }
   .walker-cell { min-height: 0; max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   .walk-node { align-self: flex-start; }

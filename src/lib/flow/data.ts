@@ -28,7 +28,7 @@ export type ScanNode = {
   refs?: NodeRef[];
 };
 export type ScanEdge = { source: string; target: string; kind: string; resolved: boolean; state?: string };
-export type Scan = { nodes: ScanNode[]; edges: ScanEdge[] };
+export type Scan = { nodes: ScanNode[]; edges: ScanEdge[]; links?: import('$lib/linkstates.svelte').LedgerLink[] };
 
 export type FNode = {
   id: string;
