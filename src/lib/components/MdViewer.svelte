@@ -37,6 +37,7 @@
   .md-body :global(.lstate[data-state='archived']) { text-decoration: line-through; }
   .md-body :global(.lstate[data-state='current']) { border-color: var(--cur); color: var(--cur); }
   .md-body :global(.lstate[data-state='to-test']) { border-color: var(--test); color: var(--test); }
+  .md-body :global(.lstate[data-state='scratchpad']) { border-color: var(--accent); color: var(--accent); }
   .md-body :global(.lstate[data-state='inbox']) { border-color: var(--inbox); color: var(--inbox); }
   .md-body {
     font-size: 16px;

@@ -3,6 +3,7 @@
 //! Tauri backend that provides file system access to joverse data.
 
 mod graph;
+mod triage;
 mod trials;
 mod vault;
 mod watcher;
@@ -220,6 +221,14 @@ fn flownotes_root() -> Result<String, String> {
     path_to_string(home_dir()?.join("syncthing/flownotes"))
 }
 
+/// Inbox triage: move one capture to to-test, archive (with a reason) or a repo scratchpad, with
+/// its ledger entry (src/triage.rs). `today` is the caller's local `[M-D-YYYY]` heading.
+#[tauri::command]
+fn triage_capture(path: String, action: String, scratchpad: Option<String>, note: Option<String>, today: String) -> Result<triage::TriageOutcome, String> {
+    let sp = match scratchpad { Some(p) => Some(expand_home(p)?), None => None };
+    triage::triage(&expand_home(path)?, &action, sp.as_deref(), note.as_deref(), &today)
+}
+
 /// A reference's web link (htmlRef, links.json url) in the desktop browser. http(s) only; the
 /// phone uses AndroidChrome.openUrl instead. No plugin: one xdg-open, detached.
 #[tauri::command]
@@ -367,6 +376,7 @@ pub fn run() {
             read_active_theme,
             flownotes_root,
             open_url,
+            triage_capture,
             watcher::watch_root,
             watcher::unwatch_root
         ])

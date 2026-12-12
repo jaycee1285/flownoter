@@ -58,6 +58,11 @@
   // Ctrl W has two modes: Nodes (name search) and Folders (the Walker, the old path-picker primitive,
   // starting in the focused node's folder so its inbox/, to-test/, archive/ are one tap away).
   let walkMode = $state(false), walkListing = $state<FolderListing | null>(null), walkErr = $state('');
+  // Inbox triage deck (John, 2026-12-12): one capture at a time → to test / archive (reason) /
+  // a repo scratchpad / skip. Rust `triage_capture` moves the file and its ledger entry together.
+  type Card = { path: string; name: string; title: string; url: string; about: string; note: string };
+  let deck = $state<Card[] | null>(null), deckAt = $state(0), deckMode = $state<'' | 'archive' | 'scratch'>(''), deckReason = $state(''), deckRepo = $state(''), deckRepos = $state<string[]>([]), deckMsg = $state(''), deckBusy = $state(false);
+  const deckCard = $derived(deck && deck[deckAt] ? deck[deckAt] : null);
   let trials = $state<Trial[]>([]), stageFiles = $state<FolderEntry[]>([]);
   // Captions for inbox / to-test captures: the frontmatter `title:`, else the filename without .md.
   let stageTitles = $state<Record<string, string>>({});
@@ -194,6 +199,42 @@
   async function loadTheme() {
     try { const { invoke } = await import('@tauri-apps/api/core'); th = themeFromActive(await invoke('read_active_theme')); try { localStorage.setItem(THEME_KEY, JSON.stringify(th)); } catch {} } catch { /* keep the cached theme */ }
   }
+  const today = () => { const d = new Date(); return `[${d.getMonth() + 1}-${d.getDate()}-${d.getFullYear()}]`; };
+  async function openDeck() {
+    if (!node) return;
+    const { invoke } = await import('@tauri-apps/api/core');
+    const files = stageFiles.filter((f) => f.name.endsWith('.md'));
+    deck = await Promise.all(files.map(async (f) => {
+      let fm: Record<string, unknown> | null = null;
+      try { fm = await invoke<Record<string, unknown> | null>('read_frontmatter', { path: f.absPath }); } catch {}
+      const g = (k: string) => (typeof fm?.[k] === 'string' ? (fm![k] as string).trim() : '');
+      return { path: f.absPath, name: f.name, title: g('title') || f.name.replace(/\.md$/, ''), url: g('url'), about: g('about') || g('description'), note: g('note') };
+    }));
+    deckAt = 0; deckMode = ''; deckMsg = '';
+    // Scratchpad targets: every ~/syncthing/repos folder, this node's repo first.
+    try { deckRepos = (await listFolder('~/syncthing/repos')).entries.filter((e) => e.kind === 'folder' && !e.name.startsWith('.') && e.name !== 'archive').map((e) => e.name).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())); } catch { deckRepos = []; }
+    const own = node.repo ? node.repo.replace(/^~\/repos\//, '').replace(/\/+$/, '') : '';
+    deckRepo = own && deckRepos.includes(own) ? own : '';
+  }
+  async function deckAct(action: 'to-test' | 'archive' | 'scratchpad' | 'skip') {
+    if (!deckCard || deckBusy) return;
+    if (action === 'skip') { deckAt++; deckMode = ''; return; }
+    deckBusy = true; deckMsg = '';
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const o = await invoke<{ state: string }>('triage_capture', {
+        path: deckCard.path, action, today: today(),
+        scratchpad: action === 'scratchpad' ? `~/syncthing/repos/${deckRepo}/scratchpad.md` : null,
+        note: action === 'archive' ? deckReason : null
+      });
+      deckMsg = `${deckCard.title} → ${o.state}${action === 'scratchpad' ? ' (' + deckRepo + ')' : ''}`;
+      deck = deck!.filter((_, i) => i !== deckAt); deckMode = ''; deckReason = '';
+      void rescan();
+    } catch (e) { deckMsg = String(e); }
+    deckBusy = false;
+  }
+  function closeDeck() { deck = null; if (stagePanel === 'inbox') { stagePanel = null; void toggleStage('inbox'); } }
+
   async function toggleStage(which: 'inbox' | 'test' | 'refs') {
     if (stagePanel === which) { stagePanel = null; return; }
     stagePanel = which; openGroup = null; trials = []; stageFiles = []; stageTitles = {};
@@ -259,6 +300,7 @@
     })();
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      if (e.key === 'Escape' && deck) { closeDeck(); return; }
       if (e.key === 'Escape') { if (opened) opened = null; else if (searching) searching = false; else if (helpOpen) helpOpen = false; else { openGroup = null; stagePanel = null; } return; }
       if (!e.ctrlKey || opened) return;
       // Inside Ctrl W the Walker owns Ctrl ↑ / Ctrl O; only Ctrl W (close) passes through.
@@ -373,6 +415,7 @@
         {:else}<p class="muted small">No trials yet.</p>{/each}
         <h2 class="cap">To test <span class="mono">{stageFiles.length}</span></h2>
       {/if}
+      {#if stagePanel === 'inbox' && stageFiles.some((f) => f.name.endsWith('.md'))}<button type="button" class="btn primary deck-open" onclick={openDeck}>Triage {stageFiles.filter((f) => f.name.endsWith('.md')).length}</button>{/if}
       {#if stagePanel !== 'refs'}{#each stageFiles as f (f.absPath)}
         <button type="button" class="row" onclick={() => (opened = { path: f.absPath, name: f.name })}><span class="ell grow">{stageTitles[f.absPath] ?? f.name.replace(/\.md$/, '')}</span></button>
       {:else}<p class="muted small">Nothing here.</p>{/each}{/if}
@@ -550,6 +593,36 @@
       </div>
     </div>
   {/if}
+  {#if deck}
+    <div class="overlay" role="dialog" aria-label="Triage inbox">
+      <div class="search-box deck">
+        <div class="deck-head small muted"><span>{node?.t} · inbox</span><span class="mono">{deck.length ? `${Math.min(deckAt + 1, deck.length)} / ${deck.length}` : 'done'}</span></div>
+        {#if deckCard}
+          <h2 class="deck-title">{deckCard.title}</h2>
+          {#if deckCard.url}<button type="button" class="deck-url mono small" onclick={() => openUrl(deckCard!.url)}>{deckCard.url}</button>{#if linkState(deckCard.url)}<span class="small muted"> · already {linkState(deckCard.url)!.state} in {linkState(deckCard.url)!.node}</span>{/if}{/if}
+          {#if deckCard.about}<p class="deck-about">{deckCard.about}</p>{/if}
+          {#if deckCard.note}<p class="deck-note small"><span class="muted">Note:</span> {deckCard.note}</p>{/if}
+          {#if deckMode === 'archive'}
+            <div class="deck-row">{#each ['off-topic', 'superseded', 'not worth testing', 'dead link'] as r}<button type="button" class="tab" class:on={deckReason === r} onclick={() => (deckReason = r)}>{r}</button>{/each}</div>
+            <input class="search" placeholder="Why it's out (required)" bind:value={deckReason} />
+            <div class="deck-row"><button type="button" class="btn" onclick={() => (deckMode = '')}>Back</button><button type="button" class="btn primary" disabled={!deckReason.trim() || deckBusy} onclick={() => deckAct('archive')}>Archive</button></div>
+          {:else if deckMode === 'scratch'}
+            <select class="search" bind:value={deckRepo} aria-label="Repo scratchpad"><option value="">Pick a repo</option>{#each deckRepos as r (r)}<option value={r}>{r}</option>{/each}</select>
+            <div class="deck-row"><button type="button" class="btn" onclick={() => (deckMode = '')}>Back</button><button type="button" class="btn primary" disabled={!deckRepo || deckBusy} onclick={() => deckAct('scratchpad')}>To {deckRepo || '…'} scratchpad</button></div>
+          {:else}
+            <div class="deck-actions">
+              <button type="button" class="btn" disabled={deckBusy} onclick={() => deckAct('skip')}>Skip</button>
+              <button type="button" class="btn" disabled={deckBusy} onclick={() => (deckMode = 'archive')}>Archive…</button>
+              <button type="button" class="btn" disabled={deckBusy} onclick={() => (deckMode = 'scratch')}>Scratchpad…</button>
+              <button type="button" class="btn primary" disabled={deckBusy} onclick={() => deckAct('to-test')}>To test</button>
+            </div>
+          {/if}
+        {:else}<p class="muted">Nothing left in this inbox.</p>{/if}
+        {#if deckMsg}<p class="small muted">{deckMsg}</p>{/if}
+        <button type="button" class="btn" onclick={closeDeck}>Close <span class="mono key">Esc</span></button>
+      </div>
+    </div>
+  {/if}
   {#if helpOpen}
     <div class="overlay" role="dialog" aria-label="Keys">
       <div class="search-box mono small">
@@ -574,6 +647,17 @@
   .clamp1 { -webkit-line-clamp: 1; line-clamp: 1; } .clamp2 { -webkit-line-clamp: 2; line-clamp: 2; }
   .clamp3 { -webkit-line-clamp: 3; line-clamp: 3; } .clamp5 { -webkit-line-clamp: 5; line-clamp: 5; }
   .link-help { appearance: none; border: 0; background: none; color: var(--accent); font: inherit; text-transform: none; letter-spacing: 0; margin-left: auto; padding: 4px 0 4px 12px; min-height: 32px; cursor: pointer; float: right; }
+  .deck { gap: 10px; }
+  .deck-head { display: flex; justify-content: space-between; }
+  .deck-title { margin: 0; font-size: 18px; line-height: 1.3; }
+  .deck-url { appearance: none; border: 0; background: none; color: var(--accent); padding: 0; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  .deck-about { margin: 0; font-family: 'IBM Plex Serif', Georgia, serif; line-height: 1.45; }
+  .deck-note { margin: 0; }
+  .deck-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  /* Reverse-J: the commit action is last, under the right thumb; Skip is farthest from it. */
+  .deck-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .deck-actions .btn, .deck-row .btn { min-height: 48px; }
+  .deck-open { margin: 4px 0 8px auto; display: block; }
   .mode-tabs { display: flex; gap: 6px; }
   .walker-cell { min-height: 0; max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
   .walk-node { align-self: flex-start; }

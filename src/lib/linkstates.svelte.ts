@@ -40,7 +40,7 @@ export function normalizeUrl(raw: string): string {
 }
 
 // When one URL sits in several ledgers, the most settled state wins: archived means "don't re-open".
-const RANK: Record<string, number> = { archived: 4, current: 3, 'to-test': 2, inbox: 1 };
+const RANK: Record<string, number> = { archived: 4, current: 3, scratchpad: 3, 'to-test': 2, inbox: 1 };
 
 let index = $state<Record<string, LinkState>>({});
 
