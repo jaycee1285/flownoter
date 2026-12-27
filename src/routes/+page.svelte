@@ -752,14 +752,18 @@
   .phone-nav { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
   .phone-nav .btn { min-height: 48px; font-size: 15px; }
   .phone-nav { align-items: center; }
-  .nav-pills { display: flex; gap: 6px; margin-right: auto; min-width: 0; flex-wrap: nowrap; }
+  /* No overlap by construction (John, 2026-12-26: "cap the radius ... by an equation rather than the
+     hardbounds"): the row is a size container; pills scale with it via clamp(); buttons never shrink;
+     the pill area only gets what is left and clips rather than sliding under a button. */
+  .phone-nav { container-type: inline-size; }
+  .phone-nav > :global(*:not(.nav-pills)) { flex: none; }
+  .nav-pills { display: flex; gap: clamp(2px, 1cqi, 6px); margin-right: auto; min-width: 0; flex: 1 1 0; flex-wrap: nowrap; overflow: hidden; }
   .nav-pills:empty { display: none; }
   /* Phone row fit, measured over CDP at 412px (2026-12-26): six items overlapped by ~190px with labels.
      Pills keep dot + count (colour = inbox / to test / refs; label in title + aria-label). */
-  .nav-pills { gap: 4px; }
-  .nav-pills .stat { min-height: 48px; padding: 0 6px; gap: 4px; }
+  .nav-pills .stat { min-height: 48px; padding: 0 clamp(3px, 1.5cqi, 8px); gap: clamp(2px, 1cqi, 5px); flex: 0 1 auto; min-width: 0; }
   .nav-pills .slabel { display: none; }
-  .nav-pills .sdot { width: 6px; height: 6px; } /* John 2026-12-26: one px off the dot radius buys the gap */
+  .nav-pills .sdot { width: clamp(4px, 1.5cqi, 8px); height: clamp(4px, 1.5cqi, 8px); } /* 6px at 412 (John's 1px-radius ask) */
   .phone-nav .btn { padding: 0 10px; }
   .phone-nav :global(.rl) { padding: 4px 9px; }
   .phone-nav :global(.repo-links) { gap: 6px; }
