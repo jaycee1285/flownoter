@@ -374,7 +374,9 @@
 {/snippet}
 
 {#snippet statPills()}
-  {#each stats as [label, n, color, key]}
+  <!-- John 2026-12-26: "if:Inbox|if:To Test | Refs"; "Currents automatically have the available space
+       to live and therefore don't have to be accounted for above." Zero counts and Current are hidden. -->
+  {#each stats.filter(([, n, , k]) => k !== null && (k === 'refs' || n > 0)) as [label, n, color, key]}
     {#if key}
       <button type="button" class="stat" class:on={stagePanel === key} aria-expanded={stagePanel === key} onclick={() => toggleStage(key)} style={n ? '' : 'color: var(--muted)'}>
         <span class="sdot" style="background:{color}"></span><span class="mono strong">{n}</span>{label}
@@ -566,11 +568,18 @@
       </header>
       <div class="graph-cell" style="height:{gh}px">
         <Graph {g} {focus} {th} w={W} h={gh} mode="stagger" cap={halfHeight ? Math.max(2, Math.floor((gh - 60) / 48) + 1) : 5} satellites={halfHeight} onPick={pick} onMore={() => (openGroup = openGroup === 'more' ? null : 'more')} />
+        <!-- John 2026-12-26: magnifying glass at the bottom of the graph, written onto it so it takes no space. -->
+        <button type="button" class="graph-search" aria-label="Search nodes" onclick={() => { searching = true; query = ''; }}>
+          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="10.3" y1="10.3" x2="15" y2="15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
       </div>
       <div class="bottom phone-bottom" style="height:{H - band - gh}px">
+        <!-- One row (John, 2026-12-26): pills left, only when they have entries; Note | Taskboard |
+             Scratchpad right. "If they don't it shouldn't show shit." -->
         <nav class="phone-nav" aria-label="Note actions" bind:clientHeight={navPx}>
-          <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note</button>
-          <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search nodes</button>
+          <div class="nav-pills">{@render statPills()}</div>
+          <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Note</button>
+          {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
         </nav>
         <section class="sheet" class:note-open={!!opened} aria-label="Node detail">
           {#if opened}<div class="note-in"><MarkdownPane path={opened.path} name={opened.name} kind="markdown" onExit={() => (opened = null)} onOpenTarget={(rel) => node && (opened = { path: node.dir + '/' + rel.replace(/^\.\//, ''), name: rel.replace(/^.*\//, '') })} onPickNode={(id) => g?.byId[id] && pick(id)} onOpenFile={openAbs} showHypothesis={size !== 'phone'} /></div>
@@ -579,8 +588,7 @@
             {#each groups as gp (gp.key)}{#each rowsOf(gp.ids) as n (n.id)}{@render row(n, gp.title)}{/each}{/each}
           {:else}
             <div class="sheet-fit" bind:clientHeight={sheetPx}>
-              {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}{@render proposalBand()}
-              <div class="stats">{@render statPills()}</div>
+              {@render proposalBand()}
               {@render stageList()}
               {@render currentList()}
             </div>
@@ -736,6 +744,12 @@
   .sheet-fit { display: flex; flex-direction: column; gap: 12px; }
   .phone-nav { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
   .phone-nav .btn { min-height: 48px; font-size: 15px; }
+  .phone-nav { align-items: center; }
+  .nav-pills { display: flex; gap: 6px; margin-right: auto; min-width: 0; flex-wrap: nowrap; }
+  .nav-pills:empty { display: none; }
+  .nav-pills .stat { min-height: 48px; padding: 0 8px; }
+  .graph-search { position: absolute; right: 12px; bottom: 8px; display: grid; place-items: center; width: 27px; height: 27px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; }
+  .graph-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sheet { flex: 1 1 auto; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 20px; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; }
   /* shared controls */
