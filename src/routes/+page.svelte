@@ -378,8 +378,8 @@
        to live and therefore don't have to be accounted for above." Zero counts and Current are hidden. -->
   {#each stats.filter(([, n, , k]) => k !== null && (k === 'refs' || n > 0)) as [label, n, color, key]}
     {#if key}
-      <button type="button" class="stat" class:on={stagePanel === key} aria-expanded={stagePanel === key} onclick={() => toggleStage(key)} style={n ? '' : 'color: var(--muted)'}>
-        <span class="sdot" style="background:{color}"></span><span class="mono strong">{n}</span>{label}
+      <button type="button" class="stat" class:on={stagePanel === key} aria-expanded={stagePanel === key} aria-label="{n} {label}" title="{n} {label}" onclick={() => toggleStage(key)} style={n ? '' : 'color: var(--muted)'}>
+        <span class="sdot" style="background:{color}"></span><span class="mono strong">{n}</span><span class="slabel">{label}</span>
       </button>
     {:else}
       <span class="stat" style={n ? '' : 'color: var(--muted)'}><span class="sdot" style="background:{color}"></span><span class="mono strong">{n}</span>{label}</span>
@@ -387,10 +387,18 @@
   {/each}
 {/snippet}
 
+{#snippet pencil()}
+  {#if node && node.k !== 'flow'}<button type="button" class="pencil" aria-label="Edit note" title="Edit note" onclick={openNote}><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 1.8l2.7 2.7-8.6 8.6-3.4.7.7-3.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>{/if}
+{/snippet}
+
 {#snippet currentList()}
+  <!-- John 2026-12-26: "The note is the card. Right aligned pencil icon clears it out." / "right aligned
+       icon on the 'current' row, that is, as the action button in that row". Falls back to In progress,
+       then to a bare row, so the pencil is always there. -->
+  {#if !currents.length && !(ipReal > 0)}<div class="sec-head pencil-only">{@render pencil()}</div>{/if}
   {#if currents.length}
     <section class="currents" aria-label="Current">
-      <h2 class="sec-head" style="--sec:{th.cur}">Current <span class="mono">{currents.length}</span></h2>
+      <h2 class="sec-head" style="--sec:{th.cur}">Current <span class="mono">{currents.length}</span>{@render pencil()}</h2>
       {#each currents as c}
         <button type="button" class="cur-row" title={c.calm ? c.state : undefined} onclick={openNote}>
           {#if c.name}
@@ -402,9 +410,9 @@
       {/each}
     </section>
   {/if}
-  {#if inProgress.length}
+  {#if ipReal > 0}
     <section class="currents ip-box" aria-label="In progress">
-      <h2 class="sec-head" style="--sec:{th.test}">In progress <span class="mono">{ipReal}</span>{#if ipMismatch}<span class="ip-note small muted">{ipMismatch}</span>{/if}</h2>
+      <h2 class="sec-head" style="--sec:{th.test}">In progress <span class="mono">{ipReal}</span>{#if ipMismatch}<span class="ip-note small muted">{ipMismatch}</span>{/if}{#if !currents.length}{@render pencil()}{/if}</h2>
       {#each inProgress as p}
         <button type="button" class="cur-row" title={p.where || undefined} onclick={() => openTarget(p)}>
           <span class="ip-mark" class:repo={p.repo} style="border:2px solid {th.test}"></span>
@@ -578,7 +586,6 @@
              Scratchpad right. "If they don't it shouldn't show shit." -->
         <nav class="phone-nav" aria-label="Note actions" bind:clientHeight={navPx}>
           <div class="nav-pills">{@render statPills()}</div>
-          <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Note</button>
           {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
         </nav>
         <section class="sheet" class:note-open={!!opened} aria-label="Node detail">
@@ -747,7 +754,14 @@
   .phone-nav { align-items: center; }
   .nav-pills { display: flex; gap: 6px; margin-right: auto; min-width: 0; flex-wrap: nowrap; }
   .nav-pills:empty { display: none; }
-  .nav-pills .stat { min-height: 48px; padding: 0 8px; }
+  /* Phone row fit, measured over CDP at 412px (2026-12-26): six items overlapped by ~190px with labels.
+     Pills keep dot + count (colour = inbox / to test / refs; label in title + aria-label). */
+  .nav-pills { gap: 4px; }
+  .nav-pills .stat { min-height: 48px; padding: 0 6px; gap: 4px; }
+  .nav-pills .slabel { display: none; }
+  .phone-nav .btn { padding: 0 10px; }
+  .phone-nav :global(.rl) { padding: 4px 9px; }
+  .phone-nav :global(.repo-links) { gap: 6px; }
   .graph-search { position: absolute; right: 12px; bottom: 8px; display: grid; place-items: center; width: 27px; height: 27px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; }
   .graph-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sheet { flex: 1 1 auto; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 20px; }
@@ -777,6 +791,9 @@
   .cur-lights { display: inline-flex; gap: 3px; flex: 0 0 auto; align-self: center; }
   .cur-name { flex: 0 0 auto; }
   .sec-head { margin: 0 0 2px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .pencil { appearance: none; margin-left: auto; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+  .pencil:hover { color: var(--fg); } .pencil:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sec-head.pencil-only::before { display: none; }
   .sec-head::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--sec); }
   .ip-mark { width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; flex: 0 0 auto; align-self: center; }
   /* In progress wraps in full (John, 11-24); the section scrolls instead of clamping. */
