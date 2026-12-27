@@ -199,7 +199,8 @@
   async function loadTheme() {
     try { const { invoke } = await import('@tauri-apps/api/core'); th = themeFromActive(await invoke('read_active_theme')); try { localStorage.setItem(THEME_KEY, JSON.stringify(th)); } catch {} } catch { /* keep the cached theme */ }
   }
-  const today = () => { const d = new Date(); return `[${d.getMonth() + 1}-${d.getDate()}-${d.getFullYear()}]`; };
+  // [MM-DD-YYYY], zero-padded (John, 2026-12-26); triage.rs matches same-day headings padding-blind.
+  const today = () => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `[${p(d.getMonth() + 1)}-${p(d.getDate())}-${d.getFullYear()}]`; };
   async function openDeck() {
     if (!node) return;
     const { invoke } = await import('@tauri-apps/api/core');

@@ -79,7 +79,15 @@ fn entries(v: &mut Value) -> &mut Vec<Value> {
 /// line, else add one; exactly one blank line before the entry; never rewrite existing text.
 pub fn append_scratchpad_text(existing: &str, entry: &str, heading: &str) -> String {
     let last = existing.lines().rev().map(str::trim).find(|l| l.starts_with('[') && l.ends_with(']') && l.len() > 2);
-    let same_day = last == Some(heading);
+    // Padding-blind (John, 2026-12-26: writers emit [MM-DD-YYYY]; older hand-written [12-8-2026] is the same day).
+    let day_key = |h: &str| -> String {
+        let p: Vec<&str> = h.trim().trim_start_matches('[').trim_end_matches(']').split('-').collect();
+        match p.as_slice() {
+            [m, d, y] if m.parse::<u32>().is_ok() && d.parse::<u32>().is_ok() => format!("{}-{}-{}", m.parse::<u32>().unwrap(), d.parse::<u32>().unwrap(), y),
+            _ => h.trim().to_string(),
+        }
+    };
+    let same_day = last.is_some_and(|l| day_key(l) == day_key(heading));
     let trailing = existing.len() - existing.trim_end_matches('\n').len();
     let sep = if existing.is_empty() { String::new() } else { "\n".repeat(2usize.saturating_sub(trailing)) };
     let block = if same_day { entry.to_string() } else { format!("{heading}\n\n{entry}") };
@@ -276,6 +284,7 @@ mod tests {
     fn same_day_heading_reused() {
         assert_eq!(append_scratchpad_text("[12-12-2026]\n\na\n", "b", "[12-12-2026]"), "[12-12-2026]\n\na\n\nb\n");
         assert_eq!(append_scratchpad_text("", "b", "[12-12-2026]"), "[12-12-2026]\n\nb\n");
+        assert_eq!(append_scratchpad_text("[12-8-2026]\n\na\n", "b", "[12-08-2026]"), "[12-8-2026]\n\na\n\nb\n");
     }
 }
 
