@@ -759,6 +759,7 @@
   .nav-pills { gap: 4px; }
   .nav-pills .stat { min-height: 48px; padding: 0 6px; gap: 4px; }
   .nav-pills .slabel { display: none; }
+  .nav-pills .sdot { width: 6px; height: 6px; } /* John 2026-12-26: one px off the dot radius buys the gap */
   .phone-nav .btn { padding: 0 10px; }
   .phone-nav :global(.rl) { padding: 4px 9px; }
   .phone-nav :global(.repo-links) { gap: 6px; }
