@@ -44,6 +44,8 @@ pub struct GraphNode {
     pub trials: usize,
     /// Footer `fileRef:` / `htmlRef:` / `fsRef:` lines, then `links.json` entries filed to this node.
     pub refs: Vec<NodeRef>,
+    /// Frontmatter `status` verbatim (`proposed` = an agent's placement awaiting John's Apply).
+    pub status: Option<String>,
 }
 
 /// One reference out of a node: a footer line, or a links.json entry (which carries a state).
@@ -370,6 +372,7 @@ pub fn scan_graph(root: &Path) -> Result<GraphData, String> {
             in_progress: if is_node_md { section_lines(&d.body, "in progress") } else { Vec::new() },
             trials: match (is_node_md, d.path.parent()) { (true, Some(dir)) => crate::trials::read_trials(dir).trials.len(), _ => 0 },
             refs: Vec::new(),
+            status: str_field(&d.fm, "status"),
         });
     }
 

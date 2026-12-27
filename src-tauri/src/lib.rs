@@ -229,6 +229,12 @@ fn triage_capture(path: String, action: String, scratchpad: Option<String>, note
     triage::triage(&expand_home(path)?, &action, sp.as_deref(), note.as_deref(), &today)
 }
 
+/// Proposed node: Apply (status → active) or Reject (→ archived + parent archive.json entry).
+#[tauri::command]
+fn decide_proposal(path: String, apply: bool, today: String) -> Result<String, String> {
+    triage::decide_proposal(&expand_home(path)?, apply, &today)
+}
+
 /// A reference's web link (htmlRef, links.json url) in the desktop browser. http(s) only; the
 /// phone uses AndroidChrome.openUrl instead. No plugin: one xdg-open, detached.
 #[tauri::command]
@@ -377,6 +383,7 @@ pub fn run() {
             flownotes_root,
             open_url,
             triage_capture,
+            decide_proposal,
             watcher::watch_root,
             watcher::unwatch_root
         ])

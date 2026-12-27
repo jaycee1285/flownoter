@@ -58,6 +58,8 @@ export const hColor = (th: Theme, v: Health | null) => (v === 'pain' ? th.bad : 
 export function discStyle(n: FNode, th: Theme, s: number, isFocus = false): string {
   const b = `left: 50%; top: 50%; box-sizing: border-box; width: ${s}px; height: ${s}px; margin: ${-s / 2}px 0 0 ${-s / 2}px; `;
   if (isFocus) return b + `border-radius: 50%; background: ${th.accent}; box-shadow: 0 0 0 ${Math.round(s * 0.2)}px ${hexA(th.accent, 0.16)};`;
+  // A proposed node (not yet applied by John) is hollow and dashed: placed, not decided.
+  if (n.proposed) return b + `border-radius: 50%; background: transparent; border: 2px dashed ${th.accent};`;
   if (n.k === 'implementation') return b + `border-radius: 3px; transform: rotate(45deg); background: ${th.bg}; border: 2px solid ${th.muted};`;
   if (n.k === 'flow') return b + `border-radius: 50%; background: ${th.raised}; border: 2px solid ${hexA(th.fg, 0.6)};`;
   return b + `border-radius: 50%; background: ${th.disc};`;

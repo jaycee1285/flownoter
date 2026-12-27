@@ -233,6 +233,19 @@
     } catch (e) { deckMsg = String(e); }
     deckBusy = false;
   }
+  // Proposed node (John, 2026-12-26): an agent's placement, applied or declined with one tap.
+  let propBusy = $state(false), propMsg = $state('');
+  async function decideProposal(apply: boolean) {
+    if (!node || propBusy) return;
+    propBusy = true; propMsg = '';
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const st = await invoke<string>('decide_proposal', { path: node.path, apply, today: today() });
+      propMsg = st === 'active' ? 'Applied.' : 'Declined; kept in the parent archive.';
+      await rescan();
+    } catch (e) { propMsg = String(e); }
+    propBusy = false;
+  }
   function closeDeck() { deck = null; if (stagePanel === 'inbox') { stagePanel = null; void toggleStage('inbox'); } }
 
   async function toggleStage(which: 'inbox' | 'test' | 'refs') {
@@ -347,6 +360,16 @@
   {#if node?.s}<p class={cls}>{node.s}</p>
   {:else if node?.sum}<p class="{cls} is-summary"><span class="sum-tag mono">Summary</span>{node.sum}</p>
   {:else}<p class="{cls} muted">No hypothesis yet.</p>{/if}
+{/snippet}
+
+{#snippet proposalBand()}
+  {#if node?.proposed}
+    <section class="proposal" aria-label="Proposed node">
+      <p class="small"><span class="sum-tag mono">Proposed</span>An agent placed this here; it isn't part of the tree until you apply it.</p>
+      <div class="deck-row"><button type="button" class="btn" disabled={propBusy} onclick={() => decideProposal(false)}>Decline</button><button type="button" class="btn primary" disabled={propBusy} onclick={() => decideProposal(true)}>Apply</button></div>
+    </section>
+  {/if}
+  {#if propMsg}<p class="small muted">{propMsg}</p>{/if}
 {/snippet}
 
 {#snippet statPills()}
@@ -483,7 +506,7 @@
             <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
             <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
           </div>
-          {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
+          {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}{@render proposalBand()}
           <div class="stats">{@render statPills()}</div>
           {@render stageList()}
           {@render currentList()}
@@ -519,7 +542,7 @@
           <button type="button" class="btn" onclick={() => { searching = true; query = ''; }}>Search <span class="mono key">Ctrl W</span></button>
           <button type="button" class="btn primary" onclick={openNote} disabled={node.k === 'flow'}>Open note <span class="mono key">Ctrl O</span></button>
         </div>
-        {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
+        {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}{@render proposalBand()}
         {@render currentList()}
         <div class="tabs">
           {#each groups as gp (gp.key)}
@@ -555,7 +578,7 @@
             {#each groups as gp (gp.key)}{#each rowsOf(gp.ids) as n (n.id)}{@render row(n, gp.title)}{/each}{/each}
           {:else}
             <div class="sheet-fit" bind:clientHeight={sheetPx}>
-              {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}
+              {#if node.repo}<RepoLinks repo={node.repo} onOpen={openAbs} />{/if}{@render proposalBand()}
               <div class="stats">{@render statPills()}</div>
               {@render stageList()}
               {@render currentList()}
@@ -647,6 +670,8 @@
   .clamp1 { -webkit-line-clamp: 1; line-clamp: 1; } .clamp2 { -webkit-line-clamp: 2; line-clamp: 2; }
   .clamp3 { -webkit-line-clamp: 3; line-clamp: 3; } .clamp5 { -webkit-line-clamp: 5; line-clamp: 5; }
   .link-help { appearance: none; border: 0; background: none; color: var(--accent); font: inherit; text-transform: none; letter-spacing: 0; margin-left: auto; padding: 4px 0 4px 12px; min-height: 32px; cursor: pointer; float: right; }
+  .proposal { border: 1px dashed var(--accent); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+  .proposal p { margin: 0 0 6px; }
   .deck { gap: 10px; }
   .deck-head { display: flex; justify-content: space-between; }
   .deck-title { margin: 0; font-size: 18px; line-height: 1.3; }

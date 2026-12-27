@@ -26,6 +26,7 @@ export type ScanNode = {
   in_progress?: string[];
   trials?: number;
   refs?: NodeRef[];
+  status?: string | null;
 };
 export type ScanEdge = { source: string; target: string; kind: string; resolved: boolean; state?: string };
 export type Scan = { nodes: ScanNode[]; edges: ScanEdge[]; links?: import('$lib/linkstates.svelte').LedgerLink[] };
@@ -44,6 +45,8 @@ export type FNode = {
   sum?: string;
   /** References out of this node (footers, then links.json entries). */
   refs?: NodeRef[];
+  /** true when an agent placed it and John hasn't applied it yet (status: proposed). */
+  proposed?: boolean;
   current: string[];
   inProgress: string[];
   c: { inbox: number; test: number; cur: number };
@@ -85,6 +88,7 @@ export function compact(scan: Scan, root: string): FData {
       s: n.hypothesis ?? '',
       ...(n.summary ? { sum: n.summary } : {}),
       ...(n.refs?.length ? { refs: n.refs } : {}),
+      ...(n.status === 'proposed' ? { proposed: true } : {}),
       current: n.current ?? [],
       inProgress: n.in_progress ?? [],
       tf: (n.to_test_files ?? 0) + (n.trials ?? 0),

@@ -278,3 +278,79 @@ mod tests {
         assert_eq!(append_scratchpad_text("", "b", "[12-12-2026]"), "[12-12-2026]\n\nb\n");
     }
 }
+
+/// Proposed nodes (John, 2026-12-26): an agent writes a `node.md` with `status: proposed` where it
+/// thinks the node belongs; John ticks Apply (→ `active`) or Reject (→ `archived`, plus an entry in
+/// the nearest ancestor node's `archive/archive.json` so the idea is not re-proposed). Only the
+/// `status:` line of the frontmatter is rewritten; everything else stays byte for byte.
+pub fn decide_proposal(node_md: &Path, apply: bool, today: &str) -> Result<String, String> {
+    let raw = fs::read_to_string(node_md).map_err(|e| format!("cannot read {}: {e}", node_md.display()))?;
+    let fm = parse_frontmatter_json(&raw).ok_or("no frontmatter")?;
+    if s(&fm, "status").as_deref() != Some("proposed") {
+        return Err("not a proposed node (status is not proposed)".into());
+    }
+    let id = s(&fm, "id").ok_or("proposal has no id")?;
+    let new_status = if apply { "active" } else { "archived" };
+    let end = raw[3..].find("\n---").map(|i| i + 3).ok_or("unterminated frontmatter")?;
+    let (head, tail) = raw.split_at(end);
+    let mut done = false;
+    let head: String = head
+        .lines()
+        .map(|l| if !done && l.trim_start().starts_with("status:") { done = true; format!("status: {new_status}") } else { l.to_string() })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let out = format!("{head}{tail}");
+    if !apply {
+        // The nearest ancestor folder holding a node.md / flow.md owns the archive entry.
+        let mut cur = node_md.parent().and_then(|d| d.parent());
+        while let Some(dir) = cur {
+            if dir.join("node.md").is_file() || dir.join("flow.md").is_file() {
+                let owner = ["node.md", "flow.md"].iter().map(|n| dir.join(n)).find(|p| p.is_file())
+                    .and_then(|p| fs::read_to_string(p).ok()).and_then(|r| parse_frontmatter_json(&r)).and_then(|f| s(&f, "id")).unwrap_or_default();
+                let lp = dir.join("archive/archive.json");
+                let mut l = read_ledger(&lp, &owner, "archive")?;
+                if !entries(&mut l).iter().any(|e| s(e, "id").as_deref() == Some(&id)) {
+                    let rel = node_md.strip_prefix(dir).map(|p| p.display().to_string()).unwrap_or_default();
+                    entries(&mut l).push(json!({ "id": id, "subnode": owner, "state": "archived", "file": rel, "note": format!("Proposed node declined by John {today}.") }));
+                    write_json(&lp, &l)?;
+                }
+                break;
+            }
+            cur = dir.parent();
+        }
+    }
+    fs::write(node_md, out).map_err(|e| e.to_string())?;
+    Ok(new_status.to_string())
+}
+
+#[cfg(test)]
+mod proposal_tests {
+    use super::*;
+
+    fn tree() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("p/leaf")).unwrap();
+        fs::write(d.path().join("p/node.md"), "---\nid: parent\nkind: node\n---\n").unwrap();
+        fs::write(d.path().join("p/leaf/node.md"), "---\nid: leaf\nkind: subnode\nstatus: proposed\ntouches: [a, b]\n---\n\n# Leaf\n").unwrap();
+        d
+    }
+
+    #[test]
+    fn apply_flips_only_the_status_line() {
+        let d = tree();
+        assert_eq!(decide_proposal(&d.path().join("p/leaf/node.md"), true, "[12-26-2026]").unwrap(), "active");
+        assert_eq!(fs::read_to_string(d.path().join("p/leaf/node.md")).unwrap(), "---\nid: leaf\nkind: subnode\nstatus: active\ntouches: [a, b]\n---\n\n# Leaf\n");
+        assert!(!d.path().join("p/archive/archive.json").exists());
+        assert!(decide_proposal(&d.path().join("p/leaf/node.md"), true, "[12-26-2026]").is_err());
+    }
+
+    #[test]
+    fn reject_archives_with_parent_ledger_entry() {
+        let d = tree();
+        assert_eq!(decide_proposal(&d.path().join("p/leaf/node.md"), false, "[12-26-2026]").unwrap(), "archived");
+        let a: Value = serde_json::from_str(&fs::read_to_string(d.path().join("p/archive/archive.json")).unwrap()).unwrap();
+        assert_eq!(a["entries"][0]["id"], "leaf");
+        assert_eq!(a["entries"][0]["subnode"], "parent");
+        assert_eq!(a["entries"][0]["file"], "leaf/node.md");
+    }
+}
